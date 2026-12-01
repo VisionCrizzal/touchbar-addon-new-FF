@@ -13,12 +13,13 @@ Touchbar Addon for Firefox does **not** collect, store remotely, sell, or transm
 1. **Extension Settings (`storage` permission)**  
    Your Touch Bar preferences (for example: whether to show open tabs, navigation buttons, auto-show behavior, or HTML5 media controls) are saved locally in Firefox via `browser.storage.local`. This data never leaves your browser.
 
-2. **Tab State & Native Messaging (`tabs`, `sessions`, `nativeMessaging` permissions)**  
-   To display open Firefox tabs, favicons, audio/mute indicators, and active media controls on the physical macOS Touch Bar, the extension sends layout metadata and button-action events strictly over local standard input/output (`stdio`) Native Messaging to the open-source companion binary (`touchbar-browser-helper`) installed by you on your own Mac.
-   - No tab titles, URLs, favicons, or playback states are persisted to disk by the helper or transmitted over any network connection.
+2. **Tab State, Typing Context & Native Messaging (`tabs`, `sessions`, `nativeMessaging` permissions)**  
+   To display open Firefox tabs, favicons, audio/mute indicators, active media controls, and Touch Bar typing/emoji suggestions, the extension sends layout metadata, button-action events, and short cursor-local text context from non-sensitive web text fields strictly over local standard input/output (`stdio`) Native Messaging to the open-source companion binary (`touchbar-browser-helper`) installed by you on your own Mac.
+   - Password, OTP, and credit-card inputs (`type="password"`, `one-time-code`, `cc-*`, `readonly`, `disabled`) are strictly ignored and never read or sent to the helper.
+   - No tab titles, URLs, favicons, playback states, or typed text are persisted to disk or transmitted over any network connection. Recent emoji ordering in the helper is stored locally in macOS `UserDefaults` (`touchbar.recentEmojis`) and never leaves your Mac.
 
 3. **Content Scripts (`http://*/*`, `https://*/*` permissions)**  
-   Built-in content scripts run locally in your browser tabs solely to detect HTML5 `<video>` / `<audio>` players and provide Touch Bar media playback/seek controls on YouTube and other media sites, plus quick-navigation buttons on supported sites (GitHub, Google, Facebook). No page content is sent outside your device.
+   Built-in content scripts run locally in your browser tabs solely to detect HTML5 `<video>` / `<audio>` players, provide quick-navigation buttons on supported sites (GitHub, Google, Facebook), and power Touch Bar typing suggestions / emoji insertion on editable web fields (`typingAssistant.js`). No page content is sent outside your device.
 
 ## Third-Party Services & Analytics
 
