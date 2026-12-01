@@ -315,10 +315,14 @@ final class ScrubberTouchBarController:
 
   private func invalidateLayout(for changedIndices: IndexSet) {
     guard !changedIndices.isEmpty else { return }
-    if let flowLayout = scrubber.scrubberLayout as? NSScrubberFlowLayout {
-      flowLayout.invalidateLayoutForItems(at: changedIndices)
-    } else {
-      scrubber.scrubberLayout.invalidateLayout()
+    // AppKit keeps NSScrubberDocumentView at its previous width on bare invalidateLayoutForItems(at:),
+    // which culls trailing compact tabs when a longer active tab title expands scrubberContentSize (>= 5 tabs).
+    scrubber.performSequentialBatchUpdates {
+      if let flowLayout = scrubber.scrubberLayout as? NSScrubberFlowLayout {
+        flowLayout.invalidateLayoutForItems(at: changedIndices)
+      } else {
+        scrubber.scrubberLayout.invalidateLayout()
+      }
     }
   }
 

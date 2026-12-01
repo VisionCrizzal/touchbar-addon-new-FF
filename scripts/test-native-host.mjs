@@ -275,6 +275,36 @@ async function run() {
     },
   })
   sendFrame(proc, {
+    type: 'update_item',
+    name: '__global_tabs',
+    values: {
+      selectedIndex: 4,
+      items: [
+        { id: '1', label: 'Reddit', active: false },
+        { id: '2', label: 'YouTube', active: false },
+        { id: '3', label: 'Reddit - The heart of the internet', active: false },
+        { id: '4', label: 'Sinh viên - Trang chủ', active: false },
+        { id: '5', label: 'GitHub', active: true },
+        { id: '6', label: 'Tổng hợp những thứ hay ho', active: false },
+      ],
+    },
+  })
+  sendFrame(proc, {
+    type: 'update_item',
+    name: '__global_tabs',
+    values: {
+      selectedIndex: 3,
+      items: [
+        { id: '1', label: 'Reddit', active: false },
+        { id: '2', label: 'YouTube', active: false },
+        { id: '3', label: 'Reddit - The heart of the internet', active: false },
+        { id: '4', label: 'Sinh viên - Trang chủ', active: true },
+        { id: '5', label: 'GitHub', active: false },
+        { id: '6', label: 'Tổng hợp những thứ hay ho', active: false },
+      ],
+    },
+  })
+  sendFrame(proc, {
     type: 'change_layout',
     layout: [
       {
