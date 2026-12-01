@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let messageHandler = self.messageHandler
     let browserCommunication = self.browserCommunication
+    messageHandler.setupTypingCallbacks(browserCommunication: browserCommunication)
 
     browserCommunication.startListening(
       onMessage: { data in

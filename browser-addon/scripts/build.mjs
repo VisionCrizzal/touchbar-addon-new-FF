@@ -66,6 +66,11 @@ const buildConfigs = [
   },
   {
     ...commonOptions,
+    entryPoints: [path.join(rootDir, 'src', 'typingAssistant.js')],
+    outfile: path.join(distDir, 'typingAssistant.js'),
+  },
+  {
+    ...commonOptions,
     entryPoints: [path.join(rootDir, 'src', 'popup', 'app.js')],
     outfile: path.join(distDir, 'popup.js'),
   },

@@ -17,6 +17,12 @@ extension NSTouchBarItem.Identifier {
 
 @MainActor
 final class TouchBarHandler: NSObject, NSTouchBarDelegate {
+  enum DisplayMode: Equatable {
+    case browser
+    case typingCandidates
+    case emojiPicker
+  }
+
   private var isGlobalItemShown = false
   private var isStripPresented = false
   var autoPresentOnFocus = true
@@ -24,6 +30,10 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
   var fullWidthMode = false
   var useGlassStyle = true
   var lastLayoutSpecs: [ComponentSpec] = []
+  private(set) var displayMode: DisplayMode = .browser
+  private(set) var isTypingFocused = false
+  private var isCollapsedByUser = false
+  let typingBarController = TypingBarController()
   private(set) var isFirefoxFrontmost = false
   private(set) var firefoxHasVisibleWindow = true
 
@@ -33,11 +43,17 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
 
   var layoutComponents: [TouchBarComponent] = [] {
     didSet {
-      updateTouchbarStrip()
       if layoutComponents.isEmpty {
+        isTypingFocused = false
+        isCollapsedByUser = false
+        displayMode = .browser
+        updateTouchbarStrip()
         touchbarStripVisible = false
-      } else if shouldShowForFirefox && !touchbarStrip.isVisible && autoPresentOnFocus {
-        touchbarStripVisible = true
+      } else if displayMode == .browser {
+        updateTouchbarStrip()
+        if shouldShowForFirefox && !touchbarStrip.isVisible && autoPresentOnFocus {
+          touchbarStripVisible = true
+        }
       }
     }
   }
@@ -114,12 +130,16 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
       showGlobalTouchBarItem()
     }
 
-    if !layoutComponents.isEmpty {
+    if glassChanged {
+      typingBarController.updateGlassStyle(useGlassStyle)
+    }
+
+    if !layoutComponents.isEmpty || displayMode != .browser {
       if presentationModeChanged && touchbarStrip.isVisible {
         NSTouchBar.dismissSystemModalTouchBar(touchbarStrip)
         isStripPresented = false
         touchbarStripVisible = true
-      } else if autoPresentOnFocus && !touchbarStrip.isVisible {
+      } else if autoPresentOnFocus && shouldShowForFirefox && !touchbarStrip.isVisible {
         touchbarStripVisible = true
       }
     }
@@ -161,7 +181,84 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
   }
 
   func updateTouchbarStrip() {
-    touchbarStrip.defaultItemIdentifiers = layoutComponents.map { $0.identifier }
+    switch displayMode {
+    case .browser:
+      touchbarStrip.defaultItemIdentifiers = layoutComponents.map { $0.identifier }
+    case .typingCandidates:
+      touchbarStrip.defaultItemIdentifiers = typingBarController.candidateIdentifiers
+    case .emojiPicker:
+      touchbarStrip.defaultItemIdentifiers = typingBarController.emojiIdentifiers
+    }
+  }
+
+  func enterTypingCandidates(candidates: [CandidateItem], animate: Bool) {
+    isTypingFocused = true
+    isCollapsedByUser = false
+    typingBarController.updateCandidates(candidates)
+
+    if displayMode == .browser {
+      displayMode = .typingCandidates
+      updateTouchbarStrip()
+      if shouldShowForFirefox && autoPresentOnFocus {
+        if !touchbarStrip.isVisible {
+          touchbarStripVisible = true
+        }
+        if animate {
+          animateLayoutEntrance()
+        }
+      }
+    }
+  }
+
+  func updateTypingCandidatesIfFocused(_ candidates: [CandidateItem]) {
+    guard isTypingFocused else { return }
+    typingBarController.updateCandidates(candidates)
+  }
+
+  func openEmojiPicker() {
+    typingBarController.prepareEmojiBar()
+    displayMode = .emojiPicker
+    isCollapsedByUser = false
+    updateTouchbarStrip()
+    if shouldShowForFirefox && !touchbarStrip.isVisible {
+      touchbarStripVisible = true
+    }
+  }
+
+  func closeEmojiPicker() -> String {
+    if isTypingFocused {
+      displayMode = .typingCandidates
+      updateTouchbarStrip()
+      return "candidates"
+    }
+    displayMode = .browser
+    updateTouchbarStrip()
+    return "closed"
+  }
+
+  func collapseTypingBar() {
+    isCollapsedByUser = true
+    displayMode = .browser
+    updateTouchbarStrip()
+  }
+
+  func expandTypingCandidates() {
+    guard isTypingFocused else { return }
+    isCollapsedByUser = false
+    displayMode = .typingCandidates
+    updateTouchbarStrip()
+    if shouldShowForFirefox && !touchbarStrip.isVisible {
+      touchbarStripVisible = true
+    }
+  }
+
+  func exitTypingMode() {
+    isTypingFocused = false
+    isCollapsedByUser = false
+    if displayMode != .browser {
+      displayMode = .browser
+      updateTouchbarStrip()
+    }
   }
 
   lazy var globalTouchBarItem: NSCustomTouchBarItem = {
@@ -185,6 +282,9 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
       }
       return closeItem
     default:
+      if let typingItem = typingBarController.makeItem(for: identifier) {
+        return typingItem
+      }
       if let component = layoutComponents.first(where: { $0.identifier == identifier }) {
         return component.touchBarItem
       }

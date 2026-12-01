@@ -57,6 +57,11 @@ const SETTING_OPTIONS = [
     title: 'HTML5 Media controls',
     description: 'Auto-detect playing video/audio on other websites',
   },
+  {
+    key: 'enableTypingSuggestions',
+    title: 'Typing suggestions & Emoji bar',
+    description: 'Show word predictions and Emoji picker on web text fields',
+  },
 ]
 
 export function renderSettings({ settings, saving, onToggle }) {

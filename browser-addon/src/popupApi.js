@@ -1,7 +1,11 @@
 import { isNativeConnected } from './nativeBridge'
 import { loadSettings, saveSettings } from './settings'
 import { getActiveTabStatus, updateSettings as applyTabSettings } from './tabManagement'
-import { setGenericMediaEnabled, touchbarPackets } from './touchbarPackets'
+import {
+  setGenericMediaEnabled,
+  setTypingAssistantEnabled,
+  touchbarPackets,
+} from './touchbarPackets'
 
 /**
  * API for popup to get information from background script
@@ -27,6 +31,7 @@ export const loadPopupAPI = () => {
         return (async () => {
           const updated = await saveSettings(message.payload || {})
           await setGenericMediaEnabled(updated.enableGenericMedia)
+          await setTypingAssistantEnabled(updated.enableTypingSuggestions)
           await applyTabSettings(updated)
           return updated
         })()

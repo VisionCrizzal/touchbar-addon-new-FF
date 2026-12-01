@@ -18,6 +18,22 @@ export const loadNativePort = ({ nativePort, settings }) => {
   })
 
   browser.runtime.onMessage.addListener((message, sender) => {
+    if (message?.scope === 'typing_assistant' && sender.tab) {
+      const frameId = sender.frameId ?? 0
+      switch (message.type) {
+        case 'typing_focus':
+          tabManagement.handleTypingFocus(sender.tab.id, frameId, message.payload)
+          break
+        case 'typing_context':
+          tabManagement.handleTypingContext(sender.tab.id, frameId, message.payload)
+          break
+        case 'typing_blur':
+          tabManagement.handleTypingBlur(sender.tab.id, frameId)
+          break
+      }
+      return
+    }
+
     if (message.scope != 'native_bridge') return
     if (!sender.tab) return
 
@@ -64,8 +80,23 @@ export const loadNativePort = ({ nativePort, settings }) => {
       return
     }
 
+    if (response?.type === 'typing_action') {
+      tabManagement.dispatchTypingAction(response)
+      return
+    }
+
+    if (response?.type === 'typing_mode') {
+      tabManagement.handleTypingModeChanged(response.mode)
+      return
+    }
+
     if (response?.name === '__global_toggle_mode') {
       tabManagement.toggleMediaTabsMode()
+      return
+    }
+
+    if (response?.name === '__global_open_typing') {
+      tabManagement.expandTypingBar()
       return
     }
 

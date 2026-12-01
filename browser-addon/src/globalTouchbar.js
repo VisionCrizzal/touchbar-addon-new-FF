@@ -140,6 +140,7 @@ export async function composeTouchbarLayoutAsync({
   windowTabs,
   settings,
   modeToggle = null,
+  showTypingReopen = false,
 }) {
   const navItems = settings.showNavigation ? buildNavigationItems(activeTab) : []
 
@@ -163,14 +164,24 @@ export async function composeTouchbarLayoutAsync({
     }
   }
 
-  const leftItems = toggleItem ? [...navItems, toggleItem] : navItems
+  const reopenItem = showTypingReopen
+    ? {
+        type: 'button',
+        name: '__global_open_typing',
+        label: '',
+        symbol: 'face.smiling',
+        width: 36,
+      }
+    : null
+
+  const controlExtras = [
+    ...(toggleItem ? [toggleItem] : []),
+    ...(reopenItem ? [reopenItem] : []),
+  ]
+  const leftItems = [...navItems, ...controlExtras]
 
   if (siteLayout && siteLayout.length > 0) {
-    const baseLeft = settings.mergeNavWithPackets
-      ? leftItems
-      : toggleItem
-        ? [toggleItem]
-        : []
+    const baseLeft = settings.mergeNavWithPackets ? leftItems : controlExtras
 
     if (baseLeft.length > 0) {
       return [

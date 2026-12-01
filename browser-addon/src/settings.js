@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = {
   mergeNavWithPackets: true,
   autoPresent: true,
   enableGenericMedia: true,
+  enableTypingSuggestions: true,
 }
 
 export async function loadSettings() {

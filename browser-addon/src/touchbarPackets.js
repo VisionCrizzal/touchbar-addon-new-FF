@@ -53,6 +53,7 @@ const GENERIC_MEDIA_PACKET = {
 export const touchbarPackets = [...SITE_PACKETS, GENERIC_MEDIA_PACKET]
 
 let genericRegistration = null
+let typingAssistantRegistration = null
 
 export async function setGenericMediaEnabled(enabled) {
   if (enabled) {
@@ -74,6 +75,22 @@ export async function setGenericMediaEnabled(enabled) {
   } else if (genericRegistration) {
     await genericRegistration.unregister()
     genericRegistration = null
+  }
+}
+
+export async function setTypingAssistantEnabled(enabled) {
+  if (enabled) {
+    if (!typingAssistantRegistration) {
+      typingAssistantRegistration = await browser.contentScripts.register({
+        matches: ['https://*/*', 'http://*/*'],
+        allFrames: true,
+        js: [{ file: '/typingAssistant.js' }],
+        runAt: 'document_idle',
+      })
+    }
+  } else if (typingAssistantRegistration) {
+    await typingAssistantRegistration.unregister()
+    typingAssistantRegistration = null
   }
 }
 
@@ -109,7 +126,10 @@ function getRehydrationPacketFile(tabUrl, enableGenericMedia) {
   return null
 }
 
-export async function rehydrateOpenTabs({ enableGenericMedia = true } = {}) {
+export async function rehydrateOpenTabs({
+  enableGenericMedia = true,
+  enableTypingSuggestions = true,
+} = {}) {
   try {
     const openTabs = await browser.tabs.query({
       url: ['http://*/*', 'https://*/*'],
@@ -120,16 +140,27 @@ export async function rehydrateOpenTabs({ enableGenericMedia = true } = {}) {
 
       try {
         const packetFile = getRehydrationPacketFile(tab.url, enableGenericMedia)
-        if (!packetFile) continue
-
-        await browser.tabs.executeScript(tab.id, {
-          file: '/contentTouchbarBridge.js',
-        })
-        await browser.tabs.executeScript(tab.id, {
-          file: packetFile,
-        })
+        if (packetFile) {
+          await browser.tabs.executeScript(tab.id, {
+            file: '/contentTouchbarBridge.js',
+          })
+          await browser.tabs.executeScript(tab.id, {
+            file: packetFile,
+          })
+        }
       } catch {
         // Ignore restricted or unloaded tabs
+      }
+
+      if (enableTypingSuggestions) {
+        try {
+          await browser.tabs.executeScript(tab.id, {
+            file: '/typingAssistant.js',
+            allFrames: true,
+          })
+        } catch {
+          // Ignore restricted or unloaded tabs
+        }
       }
     }
   } catch (err) {
@@ -139,7 +170,9 @@ export async function rehydrateOpenTabs({ enableGenericMedia = true } = {}) {
 
 export const loadTouchbarPackets = async function ({
   enableGenericMedia = true,
+  enableTypingSuggestions = true,
 } = {}) {
   await setGenericMediaEnabled(enableGenericMedia)
+  await setTypingAssistantEnabled(enableTypingSuggestions)
   console.log('All touchbar packets configured')
 }

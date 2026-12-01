@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 extern void DFRElementSetControlStripPresenceForIdentifier(NSTouchBarItemIdentifier identifier, BOOL present);
 extern void DFRSystemModalShowsCloseBoxWhenFrontMost(BOOL show);
 extern void TouchBarHideSystemModalCloseButton(BOOL hide);
+extern NSArray<NSDictionary<NSString *, id> *> *TouchBarLoadEmojiCategories(void);
+extern NSArray<NSString *> *TouchBarSearchEmojis(NSString *query, NSString *localeIdentifier, NSUInteger limit);
 
 @interface NSTouchBarItem (PrivateTouchBar)
 + (void)addSystemTrayItem:(nullable NSTouchBarItem *)item;

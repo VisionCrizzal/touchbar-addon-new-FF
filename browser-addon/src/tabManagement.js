@@ -19,6 +19,12 @@ let activeNativePort = null
 let scrubberVisible = false
 let scrubberRefreshTimer = null
 let refreshGeneration = 0
+let typingState = {
+  active: false,
+  tabId: null,
+  frameId: 0,
+  collapsed: false,
+}
 
 export const setTabTouchbarLayout = (tabId, layout, isActive = false) => {
   tabTouchbarLayouts[tabId] = layout
@@ -88,7 +94,147 @@ function findBackgroundMediaTab(activeTabId, windowTabs) {
   )
 }
 
+function clearTypingState({ notifyNative = true, refresh = false } = {}) {
+  const wasActive = typingState.active
+  const wasCollapsed = typingState.collapsed
+  typingState = {
+    active: false,
+    tabId: null,
+    frameId: 0,
+    collapsed: false,
+  }
+  if (notifyNative && wasActive && activeNativePort) {
+    activeNativePort.postMessage({ type: 'typing_blur' })
+  }
+  if (refresh && wasCollapsed) {
+    refreshTouchbarForActiveTab()
+  }
+}
+
+export async function handleTypingFocus(tabId, frameId = 0, payload = {}) {
+  if (!currentSettings.enableTypingSuggestions || !activeNativePort || !tabId) {
+    return
+  }
+
+  if (activeTouchbarTab !== tabId) {
+    if (activeTouchbarTab !== null) return
+    const [activeTab] = await browser.tabs
+      .query({ active: true, currentWindow: true })
+      .catch(() => [])
+    if (!activeTab || activeTab.id !== tabId) return
+    activeTouchbarTab = activeTab.id
+  }
+
+  const wasCollapsed = typingState.collapsed
+  typingState = {
+    active: true,
+    tabId,
+    frameId,
+    collapsed: false,
+  }
+
+  if (wasCollapsed) {
+    refreshTouchbarForActiveTab()
+  }
+
+  activeNativePort.postMessage({
+    type: 'typing_focus',
+    textBeforeCursor: payload.textBeforeCursor || '',
+    currentWord: payload.currentWord || '',
+    languageHint: payload.languageHint || '',
+  })
+}
+
+export function handleTypingContext(tabId, frameId = 0, payload = {}) {
+  if (!currentSettings.enableTypingSuggestions || !activeNativePort) return
+  if (
+    !typingState.active ||
+    typingState.tabId !== tabId ||
+    typingState.frameId !== frameId
+  ) {
+    return
+  }
+
+  activeNativePort.postMessage({
+    type: 'typing_context',
+    textBeforeCursor: payload.textBeforeCursor || '',
+    currentWord: payload.currentWord || '',
+    languageHint: payload.languageHint || '',
+  })
+}
+
+export function handleTypingBlur(tabId, frameId = 0) {
+  if (
+    !typingState.active ||
+    typingState.tabId !== tabId ||
+    typingState.frameId !== frameId
+  ) {
+    return
+  }
+  clearTypingState({ notifyNative: true, refresh: true })
+}
+
+export function handleTypingModeChanged(mode) {
+  if (mode === 'collapsed') {
+    if (typingState.active && !typingState.collapsed) {
+      typingState.collapsed = true
+      refreshTouchbarForActiveTab()
+    }
+    return
+  }
+
+  if (mode === 'candidates' || mode === 'emoji') {
+    if (typingState.active && typingState.collapsed) {
+      typingState.collapsed = false
+      refreshTouchbarForActiveTab()
+    }
+    return
+  }
+
+  if (mode === 'closed') {
+    clearTypingState({ notifyNative: false, refresh: true })
+  }
+}
+
+export function expandTypingBar() {
+  if (
+    !currentSettings.enableTypingSuggestions ||
+    !activeNativePort ||
+    !typingState.active
+  ) {
+    return
+  }
+
+  typingState.collapsed = false
+  activeNativePort.postMessage({ type: 'typing_expand' })
+  refreshTouchbarForActiveTab()
+}
+
+export function dispatchTypingAction(action) {
+  if (
+    !currentSettings.enableTypingSuggestions ||
+    !typingState.active ||
+    !typingState.tabId
+  ) {
+    return
+  }
+
+  browser.tabs
+    .sendMessage(
+      typingState.tabId,
+      {
+        scope: 'typing_assistant_action',
+        action: action.action,
+        text: action.text,
+        replaceLength: action.replaceLength || 0,
+      },
+      { frameId: typingState.frameId || 0 }
+    )
+    .catch(() => {})
+}
+
 function clearAllTouchbarLayouts() {
+  clearTypingState({ notifyNative: true, refresh: false })
   tabTouchbarLayouts = {}
   activeTouchbarTab = null
   controlTargetTabId = null
@@ -178,6 +324,12 @@ export async function refreshTouchbarForActiveTab() {
       windowTabs,
       settings: currentSettings,
       modeToggle,
+      showTypingReopen: Boolean(
+        currentSettings.enableTypingSuggestions &&
+          typingState.active &&
+          typingState.collapsed &&
+          typingState.tabId === activeTab.id
+      ),
     })
 
     if (generation !== refreshGeneration) return
@@ -273,6 +425,9 @@ export function refreshScrubberOnly() {
 
 export async function updateSettings(newSettings) {
   currentSettings = { ...newSettings }
+  if (!currentSettings.enableTypingSuggestions && typingState.active) {
+    clearTypingState({ notifyNative: true, refresh: false })
+  }
   if (activeNativePort) {
     activeNativePort.postMessage({
       type: 'set_config',
@@ -293,6 +448,9 @@ export const loadTabManagement = ({ nativePort, settings }) => {
 
   browser.tabs.onRemoved.addListener(tabId => {
     delete tabTouchbarLayouts[tabId]
+    if (typingState.active && typingState.tabId === tabId) {
+      clearTypingState({ notifyNative: true, refresh: false })
+    }
     if (activeTouchbarTab === tabId) {
       activeTouchbarTab = null
     }
@@ -308,6 +466,7 @@ export const loadTabManagement = ({ nativePort, settings }) => {
   })
 
   browser.tabs.onActivated.addListener(() => {
+    clearTypingState({ notifyNative: true, refresh: false })
     preferTabsView = false
     preferMediaTabId = null
     refreshTouchbarForActiveTab()
@@ -325,6 +484,7 @@ export const loadTabManagement = ({ nativePort, settings }) => {
   })
 
   browser.windows.onFocusChanged.addListener(() => {
+    clearTypingState({ notifyNative: true, refresh: false })
     refreshTouchbarForActiveTab()
   })
 

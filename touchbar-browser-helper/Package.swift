@@ -29,6 +29,7 @@ let package = Package(
       linkerSettings: [
         .unsafeFlags(["-F", "/System/Library/PrivateFrameworks", "-framework", "DFRFoundation"]),
         .linkedFramework("AppKit"),
+        .linkedFramework("NaturalLanguage"),
       ]
     ),
   ]

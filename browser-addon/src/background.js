@@ -21,9 +21,11 @@ async function init() {
 
   await loadTouchbarPackets({
     enableGenericMedia: settings.enableGenericMedia,
+    enableTypingSuggestions: settings.enableTypingSuggestions,
   })
   await rehydrateOpenTabs({
     enableGenericMedia: settings.enableGenericMedia,
+    enableTypingSuggestions: settings.enableTypingSuggestions,
   })
 }
 

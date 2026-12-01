@@ -14,6 +14,10 @@ struct IncomingMessage: Decodable, Sendable {
   let replaceNative: Bool?
   let fullWidth: Bool?
   let glassStyle: Bool?
+  let textBeforeCursor: String?
+  let currentWord: String?
+  let languageHint: String?
+  let emojiOnly: Bool?
 }
 
 struct ScrubberItemSpec: Decodable, Equatable, Sendable {
@@ -132,5 +136,37 @@ struct ScrubberActionMessage: Encodable, Sendable {
     self.name = name
     self.index = index
     self.itemId = itemId
+  }
+}
+
+struct TypingActionMessage: Encodable, Sendable {
+  let type: String
+  let action: String
+  let text: String
+  let replaceLength: Int
+
+  init(
+    type: String = "typing_action",
+    action: String,
+    text: String,
+    replaceLength: Int
+  ) {
+    self.type = type
+    self.action = action
+    self.text = text
+    self.replaceLength = replaceLength
+  }
+}
+
+struct TypingModeMessage: Encodable, Sendable {
+  let type: String
+  let mode: String
+
+  init(
+    type: String = "typing_mode",
+    mode: String
+  ) {
+    self.type = type
+    self.mode = mode
   }
 }

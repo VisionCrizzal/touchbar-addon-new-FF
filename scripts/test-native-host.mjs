@@ -91,20 +91,20 @@ async function run() {
   sendFrame(proc, { type: 'ping' })
   const pong = await readFrame()
   assert.deepEqual(pong, { type: 'ping', success: true, value: 'pong' })
-  console.log('PASS 1/8: ping -> pong')
+  console.log('PASS 1/9: ping -> pong')
 
   // 2. malformed JSON -> success: false
   sendFrame(proc, '{not-json')
   const malformed = await readFrame()
   assert.equal(malformed.success, false)
-  console.log('PASS 2/8: malformed JSON -> error response')
+  console.log('PASS 2/9: malformed JSON -> error response')
 
   // 3. unknown type -> success: false
   sendFrame(proc, { type: 'unknown_type' })
   const unknown = await readFrame()
   assert.equal(unknown.type, 'unknown_type')
   assert.equal(unknown.success, false)
-  console.log('PASS 3/8: unknown type -> error response')
+  console.log('PASS 3/9: unknown type -> error response')
 
   // 4. Phase 1 slider null + update + dismiss
   sendFrame(proc, {
@@ -123,7 +123,7 @@ async function run() {
   sendFrame(proc, { type: 'ping' })
   const followUp1 = await readFrame()
   assert.deepEqual(followUp1, { type: 'ping', success: true, value: 'pong' })
-  console.log('PASS 4/8: null slider layout, update_item, dismiss_touchbar')
+  console.log('PASS 4/9: null slider layout, update_item, dismiss_touchbar')
 
   // 5. Edge clone config (glassStyle + replaceNative + fullWidth) + segmented + compact buttons + favicon scrubber
   sendFrame(proc, {
@@ -184,7 +184,7 @@ async function run() {
     fullWidth: true,
     glassStyle: true,
   })
-  console.log('PASS 5/8: Dark Glass config (glassStyle/replaceNative/fullWidth) + segmented + scrubber')
+  console.log('PASS 5/9: Dark Glass config (glassStyle/replaceNative/fullWidth) + segmented + scrubber')
 
   // 6. In-place layout reconciliation (same structure -> animated pill slide & button update) + glassStyle toggle
   const switchedTabLayout = [
@@ -232,7 +232,7 @@ async function run() {
   })
   sendFrame(proc, { type: 'set_config', glassStyle: false })
   sendFrame(proc, { type: 'set_config', glassStyle: true })
-  console.log('PASS 6/8: in-place layout reconciliation + glassStyle toggle (false -> true)')
+  console.log('PASS 6/9: in-place layout reconciliation + glassStyle toggle (false -> true)')
 
   // 7. Rapid scrubber title update + tab count churn (regression for NSScrubber orphan view) + media layout + ping
   sendFrame(proc, {
@@ -302,9 +302,61 @@ async function run() {
   sendFrame(proc, { type: 'ping' })
   const followUp2 = await readFrame()
   assert.deepEqual(followUp2, { type: 'ping', success: true, value: 'pong' })
-  console.log('PASS 7/8: scrubber rapid title/count churn + media layout transition + GlassSlider update + ping')
+  console.log('PASS 7/9: scrubber rapid title/count churn + media layout transition + GlassSlider update + ping')
 
-  // 8. EOF clean exit within 3s
+  // 8. Typing suggestions (EN + VI), Emoji picker expansion, background layout + glass toggle, blur
+  sendFrame(proc, {
+    type: 'typing_focus',
+    textBeforeCursor: '',
+    currentWord: '',
+    languageHint: 'en-US',
+  })
+  sendFrame(proc, {
+    type: 'typing_context',
+    textBeforeCursor: 'fire',
+    currentWord: 'fire',
+    languageHint: 'en-US',
+  })
+  sendFrame(proc, {
+    type: 'typing_focus',
+    textBeforeCursor: 'Cảm ơn ',
+    currentWord: '',
+    languageHint: 'vi',
+  })
+  sendFrame(proc, {
+    type: 'typing_context',
+    textBeforeCursor: 'Cảm ơn ch',
+    currentWord: 'ch',
+    languageHint: 'vi',
+  })
+  sendFrame(proc, {
+    type: 'typing_expand',
+    emojiOnly: true,
+  })
+  sendFrame(proc, {
+    type: 'change_layout',
+    layout: [
+      { type: 'button', name: '__global_back', label: '', symbol: 'chevron.left', width: 34 },
+      { type: 'button', name: '__global_open_typing', label: '', symbol: 'face.smiling', width: 36 },
+    ],
+  })
+  sendFrame(proc, { type: 'set_config', glassStyle: false })
+  sendFrame(proc, { type: 'set_config', glassStyle: true })
+  sendFrame(proc, {
+    type: 'typing_expand',
+    emojiOnly: false,
+    textBeforeCursor: 'Cảm ơn em ',
+    currentWord: '',
+    languageHint: 'vi',
+  })
+  sendFrame(proc, { type: 'typing_blur' })
+  sendFrame(proc, { type: 'dismiss_touchbar' })
+  sendFrame(proc, { type: 'ping' })
+  const typingPing = await readFrame()
+  assert.deepEqual(typingPing, { type: 'ping', success: true, value: 'pong' })
+  console.log('PASS 8/9: typing_focus (EN/VI) + typing_context + emoji picker expand + glass toggle + typing_blur + ping')
+
+  // 9. EOF clean exit within 3s
   const startMs = Date.now()
   proc.stdin.end()
 
@@ -317,7 +369,7 @@ async function run() {
   const elapsedMs = Date.now() - startMs
   assert.equal(exitResult.code, 0, `Expected exit code 0, got ${JSON.stringify(exitResult)}; stderr=${stderrLog}`)
   assert.equal(exitResult.signal, null)
-  console.log(`PASS 8/8: EOF clean exit with code 0 in ${elapsedMs}ms`)
+  console.log(`PASS 9/9: EOF clean exit with code 0 in ${elapsedMs}ms`)
 }
 
 run().catch(err => {
