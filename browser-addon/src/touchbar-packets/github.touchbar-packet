@@ -9,7 +9,7 @@
   if (window.__touchbarGithubLoaded) return
   window.__touchbarGithubLoaded = true
 
-  const githubPaths = [
+  const GENERAL_PATHS = [
     '/pulls',
     '/issues',
     '/marketplace',
@@ -21,101 +21,152 @@
     '/sponsors',
   ]
 
-  if (
-    location.pathname == '/' ||
-    githubPaths.find(x => location.pathname.startsWith(x))
-  ) {
-    loadGeneral()
-  } else {
-    loadRepo()
+  let currentActionHandler = null
+  let retryTimerId = null
+  let lastHref = location.href
+  let lastLayoutKey = null
+  let hasActiveLayout = false
+
+  touchbar.addEventListener(message => {
+    if (!message) return
+    if (message.type === 'tab_url_changed') {
+      handlePossibleNavigation()
+      return
+    }
+    if (currentActionHandler) {
+      currentActionHandler(message)
+    }
+  })
+
+  function setLayoutIfChanged(layoutKey, layout, actionHandler) {
+    currentActionHandler = actionHandler
+    if (layoutKey === lastLayoutKey) return
+    lastLayoutKey = layoutKey
+    hasActiveLayout = layout.length > 0
+    touchbar.changeLayout(layout)
+  }
+
+  function clearGitHubLayout() {
+    currentActionHandler = null
+    if (!hasActiveLayout && lastLayoutKey === '') return
+    lastLayoutKey = ''
+    hasActiveLayout = false
+    touchbar.changeLayout([])
   }
 
   function loadGeneral() {
-    const ACTION_HOME = 'navigate-home'
-    const ACTION_PULL_REQUESTS = 'navigate-pull-requests'
-    const ACTION_ISSUES = 'navigate-issues'
-    const ACTION_MARKETPLACE = 'navigate-marketplace'
-    const ACTION_EXPLORE = 'navigate-explore'
+    const generalItems = [
+      { name: 'navigate-home', label: 'Home', path: '/' },
+      { name: 'navigate-pull-requests', label: 'Pull requests', path: '/pulls' },
+      { name: 'navigate-issues', label: 'Issues', path: '/issues' },
+      { name: 'navigate-marketplace', label: 'Marketplace', path: '/marketplace' },
+      { name: 'navigate-explore', label: 'Explore', path: '/explore' },
+    ]
 
-    touchbar.changeLayout([
-      {
-        type: 'button',
-        name: ACTION_HOME,
-        label: 'Home',
-      },
-      {
-        type: 'button',
-        name: ACTION_PULL_REQUESTS,
-        label: 'Pull requests',
-      },
-      {
-        type: 'button',
-        name: ACTION_ISSUES,
-        label: 'Issues',
-      },
-      {
-        type: 'button',
-        name: ACTION_MARKETPLACE,
-        label: 'Marketplace',
-      },
-      {
-        type: 'button',
-        name: ACTION_EXPLORE,
-        label: 'Explore',
-      },
-    ])
+    const layout = generalItems.map(item => ({
+      type: 'button',
+      name: item.name,
+      label: item.label,
+    }))
 
-    touchbar.addEventListener(message => {
-      if (message.type == 'action') {
-        switch (message.name) {
-          case ACTION_HOME:
-            location.href = '/'
-            break
-          case ACTION_PULL_REQUESTS:
-            location.href = '/pulls'
-            break
-          case ACTION_ISSUES:
-            location.href = '/issues'
-            break
-          case ACTION_MARKETPLACE:
-            location.href = '/marketplace'
-            break
-          case ACTION_EXPLORE:
-            location.href = '/explore'
-            break
+    setLayoutIfChanged(`general:${location.pathname}`, layout, message => {
+      if (message.type === 'action') {
+        const target = generalItems.find(item => item.name === message.name)
+        if (target) {
+          location.href = target.path
         }
       }
     })
   }
 
-  function loadRepo() {
-    const repoMenu = document.querySelector(
-      'main nav[aria-label="Repository"] ul'
+  function extractMenuLabel(anchor) {
+    const preferred = anchor.querySelector(
+      '[data-component="text"], span[data-content]'
     )
-    if (!repoMenu) return
+    if (preferred?.textContent) {
+      const clean = preferred.textContent.replace(/\s+/g, ' ').trim()
+      if (clean) return clean
+    }
+
+    const spans = [...anchor.querySelectorAll('span')]
+    for (const span of spans) {
+      const component = span.getAttribute('data-component')
+      if (component === 'icon' || component === 'counter') continue
+      if (span.closest('[data-component="counter"], .Counter')) continue
+      const cls = String(span.className || '')
+      if (
+        cls.includes('Counter') ||
+        cls.includes('VisuallyHidden') ||
+        cls.includes('sr-only')
+      ) {
+        continue
+      }
+      const clean = span.textContent?.replace(/\s+/g, ' ').trim()
+      if (clean) return clean
+    }
+
+    return ''
+  }
+
+  function extractRepoMenuItems() {
+    const repoMenu = document.querySelector(
+      'main nav[aria-label="Repository"] ul, nav[aria-label="Repository"] ul'
+    )
+    if (!repoMenu) return []
 
     const menuItemElements = repoMenu.querySelectorAll('li')
-    const menuItems = [...menuItemElements]
-      .map(elm => ({
-        link: elm.querySelector('a')?.href,
-        label: elm.querySelector('span')?.textContent?.trim(),
-      }))
-      .filter(item => item.link && item.label)
+    return [...menuItemElements]
+      .map(elm => {
+        const anchor = elm.querySelector('a[href]')
+        if (!anchor?.href) return null
+        const label = extractMenuLabel(anchor)
+        if (!label) return null
+        return {
+          link: anchor.href,
+          label,
+        }
+      })
+      .filter(Boolean)
+  }
 
-    if (menuItems.length === 0) return
+  function loadRepo(attempt = 0) {
+    const menuItems = extractRepoMenuItems()
+    if (menuItems.length === 0) {
+      if (attempt < 10) {
+        retryTimerId = setTimeout(() => {
+          retryTimerId = null
+          loadRepo(attempt + 1)
+        }, 250)
+      } else {
+        clearGitHubLayout()
+      }
+      return
+    }
 
-    const layout = menuItems.map(item => ({
-      type: 'button',
-      name: `navigate-repo-${item.label}`,
-      label: item.label,
-    }))
+    const layout = [
+      {
+        type: 'button',
+        name: 'navigate-home',
+        label: '',
+        symbol: 'house',
+        width: 36,
+      },
+      ...menuItems.map(item => ({
+        type: 'button',
+        name: `navigate-repo-${item.label}`,
+        label: item.label,
+      })),
+    ]
+    const layoutKey = `repo:home|${menuItems.map(i => `${i.label}:${i.link}`).join('|')}`
 
-    touchbar.changeLayout(layout)
-
-    touchbar.addEventListener(message => {
-      if (message.type == 'action') {
+    setLayoutIfChanged(layoutKey, layout, message => {
+      if (message.type === 'action') {
+        if (message.name === 'navigate-home') {
+          location.href = '/'
+          return
+        }
         const item = menuItems.find(
-          x => message.name == `navigate-repo-${x.label}`
+          x => message.name === `navigate-repo-${x.label}`
         )
         if (item) {
           location.href = item.link
@@ -123,4 +174,33 @@
       }
     })
   }
+
+  function configureForCurrentPage() {
+    if (retryTimerId !== null) {
+      clearTimeout(retryTimerId)
+      retryTimerId = null
+    }
+
+    if (
+      location.pathname === '/' ||
+      GENERAL_PATHS.some(path => location.pathname.startsWith(path))
+    ) {
+      loadGeneral()
+    } else {
+      loadRepo(0)
+    }
+  }
+
+  function handlePossibleNavigation() {
+    if (location.href === lastHref) return
+    lastHref = location.href
+    configureForCurrentPage()
+  }
+
+  configureForCurrentPage()
+
+  window.addEventListener('turbo:load', handlePossibleNavigation)
+  window.addEventListener('turbo:render', handlePossibleNavigation)
+  window.addEventListener('popstate', handlePossibleNavigation)
+  setInterval(handlePossibleNavigation, 500)
 })()

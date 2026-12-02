@@ -27,9 +27,11 @@ let typingState = {
 }
 
 export const setTabTouchbarLayout = (tabId, layout, isActive = false) => {
-  tabTouchbarLayouts[tabId] = layout
   if (layout?.length) {
+    tabTouchbarLayouts[tabId] = layout
     lastMediaTabId = tabId
+  } else {
+    delete tabTouchbarLayouts[tabId]
   }
   if (isActive) {
     activeTouchbarTab = tabId
@@ -283,7 +285,9 @@ export async function refreshTouchbarForActiveTab() {
     const windowTabs = await browser.tabs.query({ windowId: activeTab.windowId })
     if (generation !== refreshGeneration) return
 
-    const activeSiteLayout = tabTouchbarLayouts[activeTab.id] || null
+    const activeSiteLayout = tabTouchbarLayouts[activeTab.id]?.length
+      ? tabTouchbarLayouts[activeTab.id]
+      : null
     const bgMediaTab = !activeSiteLayout
       ? findBackgroundMediaTab(activeTab.id, windowTabs)
       : null
@@ -523,6 +527,14 @@ export const loadTabManagement = ({ nativePort, settings }) => {
           console.warn('Invalid URL comparison on tab update', err)
         }
       }
+
+      browser.tabs
+        .sendMessage(tabId, {
+          scope: 'native_bridge_response',
+          type: 'tab_url_changed',
+          url: changes.url,
+        })
+        .catch(() => {})
 
       browser.sessions.setTabValue(tabId, 'configured_url', changes.url)
     }

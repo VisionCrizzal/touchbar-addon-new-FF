@@ -14,6 +14,7 @@ Forked from [`viktorstrate/native-touchbar-addon`](https://github.com/viktorstra
 - **Media ↔ Tabs Switch Button**: 1-tap toggle between active/background playing media (YouTube, HTML5 media) and the Open Tabs scrubber without losing playback progress.
 - **Smart Auto-Show & Auto-Dismiss**: Automatically shows the Touch Bar when Firefox is active with an open window, and automatically hides it when switching apps, hiding (`Cmd+H`), or closing all Firefox windows (`×` / `Cmd+W`) without `Cmd+Q`.
 - **YouTube & Generic HTML5 Media**: Compact Play/Pause, `-10s` / `+10s` seek buttons, and progress scrubber on YouTube (`/watch` and `/shorts/`) plus automatic HTML5 `<video>` / `<audio>` detection on other sites.
+- **GitHub Quick Navigation**: Supports both GitHub general routes (`Home`, `Pull requests`, `Issues`, `Marketplace`, `Explore`) and repository/issue `UnderlineNav` tabs (`Code`, `Issues`, `Pull requests`, ...) with a compact Home (`house`) shortcut and Turbo/SPA route tracking.
 - **Native Typing Suggestions (EN/VI) & Expanded Emoji Picker**: When focusing a web text input (`<input>`, `<textarea>`, `[contenteditable]`, and Shadow DOM fields — strictly ignoring passwords, OTPs, and credit-card fields), shows bilingual EN/VI word predictions & emoji matches (`NLLanguageRecognizer` + `NSSpellChecker`) alongside a full 9-category scrollable macOS Emoji Picker (`EmojiFoundation`) with Frequently Used recents, 1-tap collapse (`>`), reopen (`😀`), and a Settings toggle.
 - **Customizable Popup Settings**: Click the Touch Bar toolbar icon in Firefox to verify **Helper Connected** status and customize controls.
 
@@ -51,7 +52,7 @@ cd touchbar-addon-new-FF
 ### 2. Install the Firefox Extension
 
 - **Prebuilt Mozilla-Signed `.xpi` (Recommended):**
-  1. Download `1a0a89ff671a48619ba1-0.2.3.xpi` (or the latest `.xpi`) from the [**Latest GitHub Release**](https://github.com/VisionCrizzal/touchbar-addon-new-FF/releases/latest).
+  1. Download `1a0a89ff671a48619ba1-0.2.5.xpi` (or the latest `.xpi`) from the [**Latest GitHub Release**](https://github.com/VisionCrizzal/touchbar-addon-new-FF/releases/latest).
   2. In Firefox, open `about:addons` → click the gear icon (**⚙**) → **Install Add-on From File…** → select the `.xpi` file *(or drag & drop it directly into Firefox)* and click **Add**.
   *(Signed by Mozilla via the AMO Unlisted channel, so it installs permanently in standard Firefox without needing `about:debugging`.)*
 - **Or load a local development build** (see [Building from Source](#building-from-source) below).
@@ -122,8 +123,8 @@ Compiled extension files are written to `browser-addon/dist/`.
 
 ```sh
 cd browser-addon
-npm run package         # -> web-ext-artifacts/touchbar_addon_for_firefox-0.2.3.zip
-npm run package:source  # -> web-ext-artifacts/touchbar_addon_for_firefox-0.2.3-source.zip
+npm run package         # -> web-ext-artifacts/touchbar_addon_for_firefox-0.2.5.zip
+npm run package:source  # -> web-ext-artifacts/touchbar_addon_for_firefox-0.2.5-source.zip
 ```
 
 For AMO Unlisted/Listed signing CLI commands (`npm run sign:unlisted`, `npm run sign:listed`) and reviewer notes, see [`AMO_SUBMISSION.md`](./AMO_SUBMISSION.md).
