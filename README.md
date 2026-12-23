@@ -133,6 +133,12 @@ For AMO Unlisted/Listed signing CLI commands (`npm run sign:unlisted`, `npm run 
 
 ---
 
+## Roadmap
+
+See [`ROADMAP.md`](./ROADMAP.md) for planned macOS startup/memory optimizations (Concept 3), cross-platform Native Messaging protocol standardization, and Linux expansion targeting **KAIT2EN Fedora Workstation** on T2 MacBooks.
+
+---
+
 ## License
 
 GNU General Public License v3.0 — see [`LICENSE`](./LICENSE).
