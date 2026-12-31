@@ -93,7 +93,7 @@ final class MessageHandler: Sendable {
       }
     case "dismiss_touchbar":
       Task { @MainActor in
-        self.touchbarHandler.touchbarStripVisible = false
+        self.touchbarHandler.dismissExplicitly()
       }
     case "set_config":
       let autoPresent = message.autoPresent
@@ -251,9 +251,10 @@ final class MessageHandler: Sendable {
     case "slider":
       let value = (spec.value?.isFinite == true) ? (spec.value ?? 0.0) : 0.0
       let color = spec.color.flatMap { NSColor.from(hex: $0) }
+      let duration = (spec.duration?.isFinite == true && (spec.duration ?? 0) > 0) ? spec.duration : nil
       return TouchBarComponent(
         name: name,
-        component: .slider(label: spec.label, value: value, color: color),
+        component: .slider(label: spec.label, value: value, color: color, duration: duration),
         glassStyle: glassStyle,
         browserCommunication: browserCommunication
       )

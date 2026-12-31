@@ -2,6 +2,12 @@
  * Configure and register built-in Touch Bar content script packets
  */
 
+import {
+  domainToMatchPatterns,
+  normalizeAllowedDomain,
+  sanitizeAllowedDomains,
+} from './userscriptSchema'
+
 const SITE_PACKETS = [
   {
     id: 'youtube',
@@ -54,6 +60,8 @@ export const touchbarPackets = [...SITE_PACKETS, GENERIC_MEDIA_PACKET]
 
 let genericRegistration = null
 let typingAssistantRegistration = null
+let userscriptBridgeRegistration = null
+let userscriptBridgeSignature = ''
 
 export async function setGenericMediaEnabled(enabled) {
   if (enabled) {
@@ -94,6 +102,61 @@ export async function setTypingAssistantEnabled(enabled) {
   }
 }
 
+export async function setUserscriptBridgeConfig({
+  enabled = false,
+  allowedDomains = [],
+} = {}) {
+  const sanitized = sanitizeAllowedDomains(allowedDomains)
+  const nextSignature = enabled ? sanitized.join(',') : ''
+
+  if (nextSignature === userscriptBridgeSignature) {
+    return
+  }
+
+  if (userscriptBridgeRegistration) {
+    await userscriptBridgeRegistration.unregister()
+    userscriptBridgeRegistration = null
+  }
+
+  userscriptBridgeSignature = nextSignature
+
+  if (!enabled || sanitized.length === 0) {
+    return
+  }
+
+  const matches = sanitized.flatMap(domainToMatchPatterns)
+  if (matches.length === 0) return
+
+  userscriptBridgeRegistration = await browser.contentScripts.register({
+    matches,
+    js: [{ file: '/userscriptBridge.js' }],
+    runAt: 'document_start',
+  })
+
+  // Inject into already-open tabs matching the allowlist so userscripts work immediately
+  try {
+    const openTabs = await browser.tabs.query({
+      url: ['http://*/*', 'https://*/*'],
+    })
+    const allowSet = new Set(sanitized)
+    for (const tab of openTabs) {
+      if (!tab?.id || !tab?.url || tab.discarded) continue
+      try {
+        const host = normalizeAllowedDomain(new URL(tab.url).hostname)
+        if (host && allowSet.has(host)) {
+          await browser.tabs.executeScript(tab.id, {
+            file: '/userscriptBridge.js',
+          })
+        }
+      } catch {
+        // Ignore restricted or unloaded tabs
+      }
+    }
+  } catch {
+    // Ignore tab query errors
+  }
+}
+
 function getRehydrationPacketFile(tabUrl, enableGenericMedia) {
   const url = new URL(tabUrl)
   const hostname = url.hostname
@@ -129,7 +192,13 @@ function getRehydrationPacketFile(tabUrl, enableGenericMedia) {
 export async function rehydrateOpenTabs({
   enableGenericMedia = true,
   enableTypingSuggestions = true,
+  enableUserscriptBridge = false,
+  userscriptAllowedDomains = [],
 } = {}) {
+  const allowSet = enableUserscriptBridge
+    ? new Set(sanitizeAllowedDomains(userscriptAllowedDomains))
+    : new Set()
+
   try {
     const openTabs = await browser.tabs.query({
       url: ['http://*/*', 'https://*/*'],
@@ -152,6 +221,19 @@ export async function rehydrateOpenTabs({
         // Ignore restricted or unloaded tabs
       }
 
+      if (allowSet.size > 0) {
+        try {
+          const host = normalizeAllowedDomain(new URL(tab.url).hostname)
+          if (host && allowSet.has(host)) {
+            await browser.tabs.executeScript(tab.id, {
+              file: '/userscriptBridge.js',
+            })
+          }
+        } catch {
+          // Ignore restricted or unloaded tabs
+        }
+      }
+
       if (enableTypingSuggestions) {
         try {
           await browser.tabs.executeScript(tab.id, {
@@ -171,8 +253,14 @@ export async function rehydrateOpenTabs({
 export const loadTouchbarPackets = async function ({
   enableGenericMedia = true,
   enableTypingSuggestions = true,
+  enableUserscriptBridge = false,
+  userscriptAllowedDomains = [],
 } = {}) {
   await setGenericMediaEnabled(enableGenericMedia)
   await setTypingAssistantEnabled(enableTypingSuggestions)
+  await setUserscriptBridgeConfig({
+    enabled: enableUserscriptBridge,
+    allowedDomains: userscriptAllowedDomains,
+  })
   console.log('All touchbar packets configured')
 }

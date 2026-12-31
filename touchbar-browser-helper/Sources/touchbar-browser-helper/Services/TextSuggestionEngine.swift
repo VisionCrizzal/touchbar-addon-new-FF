@@ -35,6 +35,11 @@ final class TextSuggestionEngine {
 
   private var lastDetectedLanguage: String
   private let spellTag: Int
+  private lazy var languageRecognizer: NLLanguageRecognizer = {
+    let recognizer = NLLanguageRecognizer()
+    recognizer.languageConstraints = [.english, .vietnamese]
+    return recognizer
+  }()
 
   private init() {
     let preferred = Locale.preferredLanguages.first?.lowercased() ?? "en"
@@ -57,10 +62,9 @@ final class TextSuggestionEngine {
 
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if !trimmed.isEmpty {
-      let recognizer = NLLanguageRecognizer()
-      recognizer.languageConstraints = [.english, .vietnamese]
-      recognizer.processString(trimmed)
-      let hypotheses = recognizer.languageHypotheses(withMaximum: 2)
+      languageRecognizer.reset()
+      languageRecognizer.processString(trimmed)
+      let hypotheses = languageRecognizer.languageHypotheses(withMaximum: 2)
       let viScore = hypotheses[.vietnamese] ?? 0
       let enScore = hypotheses[.english] ?? 0
       if viScore >= 0.45 && viScore >= enScore {

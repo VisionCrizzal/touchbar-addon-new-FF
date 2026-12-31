@@ -9,6 +9,7 @@ import {
 import { DEFAULT_SETTINGS } from './settings'
 
 let tabTouchbarLayouts = {}
+let userscriptOverrideTabs = new Set()
 let activeTouchbarTab = null
 let controlTargetTabId = null
 let lastMediaTabId = null
@@ -26,7 +27,48 @@ let typingState = {
   collapsed: false,
 }
 
-export const setTabTouchbarLayout = (tabId, layout, isActive = false) => {
+export const isTabUserscriptOverridden = tabId =>
+  userscriptOverrideTabs.has(tabId)
+
+export const clearUserscriptOverride = tabId => {
+  if (!userscriptOverrideTabs.has(tabId)) return false
+  userscriptOverrideTabs.delete(tabId)
+  delete tabTouchbarLayouts[tabId]
+  if (lastMediaTabId === tabId) {
+    lastMediaTabId = null
+  }
+  return true
+}
+
+export const clearAllUserscriptOverrides = () => {
+  if (userscriptOverrideTabs.size === 0) return
+  for (const tabId of userscriptOverrideTabs) {
+    delete tabTouchbarLayouts[tabId]
+    if (lastMediaTabId === tabId) {
+      lastMediaTabId = null
+    }
+  }
+  userscriptOverrideTabs.clear()
+}
+
+export const setTabTouchbarLayout = (
+  tabId,
+  layout,
+  isActive = false,
+  { source = 'packet' } = {}
+) => {
+  if (source === 'packet' && userscriptOverrideTabs.has(tabId)) {
+    return false
+  }
+
+  if (source === 'userscript') {
+    if (layout?.length) {
+      userscriptOverrideTabs.add(tabId)
+    } else {
+      userscriptOverrideTabs.delete(tabId)
+    }
+  }
+
   if (layout?.length) {
     tabTouchbarLayouts[tabId] = layout
     lastMediaTabId = tabId
@@ -36,20 +78,34 @@ export const setTabTouchbarLayout = (tabId, layout, isActive = false) => {
   if (isActive) {
     activeTouchbarTab = tabId
   }
+  return true
 }
 
 export const setActiveTouchbarTab = tabId => {
   activeTouchbarTab = tabId
 }
 
-export const updateTabTouchbarLayout = (tabId, name, changes) => {
+export const updateTabTouchbarLayout = (
+  tabId,
+  name,
+  changes,
+  { source = 'packet' } = {}
+) => {
+  if (source === 'packet' && userscriptOverrideTabs.has(tabId)) {
+    return false
+  }
+  if (source === 'userscript' && !userscriptOverrideTabs.has(tabId)) {
+    return false
+  }
+
   const layout = tabTouchbarLayouts[tabId]
-  if (!layout) return
+  if (!layout) return false
 
   const itemIndex = layout.findIndex(x => x.name == name)
-  if (itemIndex === -1) return
+  if (itemIndex === -1) return false
 
   Object.assign(layout[itemIndex], changes)
+  return true
 }
 
 export const getActiveTouchbarTab = () => activeTouchbarTab
@@ -58,17 +114,22 @@ export const getControlTargetTabId = () => controlTargetTabId
 
 export const getActiveTabStatus = () => {
   const hasSiteLayout = Boolean(controlTargetTabId)
+  const isUserscript = Boolean(
+    controlTargetTabId && userscriptOverrideTabs.has(controlTargetTabId)
+  )
 
   let activeLayoutType = 'Global Firefox Bar'
   if (hasSiteLayout) {
+    const label = isUserscript ? 'Userscript' : 'Site Packet'
     activeLayoutType = currentSettings.mergeNavWithPackets
-      ? 'Site Packet + Nav'
-      : 'Site Packet'
+      ? `${label} + Nav`
+      : label
   }
 
   return {
     tabId: activeTouchbarTab,
     hasSiteLayout,
+    isUserscript,
     activeLayoutType,
   }
 }
@@ -238,6 +299,7 @@ export function dispatchTypingAction(action) {
 function clearAllTouchbarLayouts() {
   clearTypingState({ notifyNative: true, refresh: false })
   tabTouchbarLayouts = {}
+  userscriptOverrideTabs.clear()
   activeTouchbarTab = null
   controlTargetTabId = null
   lastMediaTabId = null
@@ -334,6 +396,7 @@ export async function refreshTouchbarForActiveTab() {
           typingState.collapsed &&
           typingState.tabId === activeTab.id
       ),
+      onFaviconsLoaded: () => refreshScrubberOnly(),
     })
 
     if (generation !== refreshGeneration) return
@@ -409,7 +472,10 @@ export function refreshScrubberOnly() {
       }
 
       const windowTabs = await browser.tabs.query({ windowId: activeTab.windowId })
-      const { items, selectedIndex } = await buildScrubberItemsAsync(windowTabs)
+      const { items, selectedIndex } = await buildScrubberItemsAsync(
+        windowTabs,
+        () => refreshScrubberOnly()
+      )
 
       if (!scrubberVisible || controlTargetTabId !== null) return
 
@@ -432,6 +498,9 @@ export async function updateSettings(newSettings) {
   if (!currentSettings.enableTypingSuggestions && typingState.active) {
     clearTypingState({ notifyNative: true, refresh: false })
   }
+  if (!currentSettings.enableUserscriptBridge) {
+    clearAllUserscriptOverrides()
+  }
   if (activeNativePort) {
     activeNativePort.postMessage({
       type: 'set_config',
@@ -452,6 +521,7 @@ export const loadTabManagement = ({ nativePort, settings }) => {
 
   browser.tabs.onRemoved.addListener(tabId => {
     delete tabTouchbarLayouts[tabId]
+    userscriptOverrideTabs.delete(tabId)
     if (typingState.active && typingState.tabId === tabId) {
       clearTypingState({ notifyNative: true, refresh: false })
     }
@@ -509,6 +579,7 @@ export const loadTabManagement = ({ nativePort, settings }) => {
 
           if (oldHost !== newHost) {
             delete tabTouchbarLayouts[tabId]
+            userscriptOverrideTabs.delete(tabId)
             if (lastMediaTabId === tabId) {
               lastMediaTabId = null
             }

@@ -71,6 +71,11 @@ const buildConfigs = [
   },
   {
     ...commonOptions,
+    entryPoints: [path.join(rootDir, 'src', 'userscriptBridge.js')],
+    outfile: path.join(distDir, 'userscriptBridge.js'),
+  },
+  {
+    ...commonOptions,
     entryPoints: [path.join(rootDir, 'src', 'popup', 'app.js')],
     outfile: path.join(distDir, 'popup.js'),
   },

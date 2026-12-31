@@ -1,3 +1,5 @@
+import { sanitizeAllowedDomains } from './userscriptSchema'
+
 export const SETTINGS_VERSION = 2
 
 export const DEFAULT_SETTINGS = {
@@ -14,6 +16,20 @@ export const DEFAULT_SETTINGS = {
   autoPresent: true,
   enableGenericMedia: true,
   enableTypingSuggestions: true,
+  enableUserscriptBridge: false,
+  userscriptAllowedDomains: [],
+}
+
+function normalizeSettings(raw) {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...raw,
+    enableUserscriptBridge: Boolean(raw?.enableUserscriptBridge),
+    userscriptAllowedDomains: sanitizeAllowedDomains(
+      raw?.userscriptAllowedDomains
+    ),
+    settingsVersion: SETTINGS_VERSION,
+  }
 }
 
 export async function loadSettings() {
@@ -22,29 +38,24 @@ export async function loadSettings() {
     const saved = stored?.settings
 
     if (!saved || (saved.settingsVersion || 1) < SETTINGS_VERSION) {
-      const defaults = { ...DEFAULT_SETTINGS }
+      const defaults = normalizeSettings(DEFAULT_SETTINGS)
       await browser.storage.local.set({ settings: defaults })
       return defaults
     }
 
-    return {
-      ...DEFAULT_SETTINGS,
-      ...saved,
-      settingsVersion: SETTINGS_VERSION,
-    }
+    return normalizeSettings(saved)
   } catch (err) {
     console.warn('Failed to load settings, using defaults:', err)
-    return { ...DEFAULT_SETTINGS }
+    return normalizeSettings(DEFAULT_SETTINGS)
   }
 }
 
 export async function saveSettings(partial) {
   const current = await loadSettings()
-  const updated = {
+  const updated = normalizeSettings({
     ...current,
     ...partial,
-    settingsVersion: SETTINGS_VERSION,
-  }
+  })
   await browser.storage.local.set({ settings: updated })
   return updated
 }

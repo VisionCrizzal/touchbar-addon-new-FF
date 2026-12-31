@@ -396,6 +396,116 @@ body {
   opacity: 0.6;
 }
 
+.domain-allowlist-panel {
+  border-top: 1px solid var(--divider);
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.domain-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.domain-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.domain-hint {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.domain-quick-btn {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--accent-link);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.domain-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.domain-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+
+.domain-action-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: none;
+  background: var(--switch-on);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.domain-error {
+  font-size: 0.73rem;
+  color: var(--status-err);
+  min-height: 0;
+}
+
+.domain-error:empty {
+  display: none;
+}
+
+.domain-empty {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.domain-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.domain-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  font-size: 0.76rem;
+  color: var(--text-primary);
+}
+
+.domain-chip-remove {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 0 2px;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .back-btn:hover,
   .menu-item-btn:hover,

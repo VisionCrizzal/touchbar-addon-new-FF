@@ -60,6 +60,20 @@
         symbol: media.paused ? 'play.fill' : 'pause.fill',
         width: 36,
       },
+    ]
+
+    if (hasFiniteDuration(media)) {
+      layout.push({
+        type: 'slider',
+        name: PLAYBACK_SLIDER,
+        label: formatTimestamp(media.currentTime),
+        value: getProgressRatio(media),
+        duration: media.duration,
+        color: '#0a84ff',
+      })
+    }
+
+    layout.push(
       {
         type: 'button',
         name: MEDIA_BACK_10,
@@ -73,18 +87,8 @@
         label: '',
         symbol: 'goforward.10',
         width: 36,
-      },
-    ]
-
-    if (hasFiniteDuration(media)) {
-      layout.push({
-        type: 'slider',
-        name: PLAYBACK_SLIDER,
-        label: formatTimestamp(media.currentTime),
-        value: getProgressRatio(media),
-        color: '#0a84ff',
-      })
-    }
+      }
+    )
 
     lastSyncAt = Date.now()
     touchbar.changeLayout(layout)
@@ -124,6 +128,7 @@
       touchbar.updateItem(PLAYBACK_SLIDER, {
         value: getProgressRatio(media),
         label: formatTimestamp(media.currentTime),
+        duration: media.duration,
       })
     }
 
@@ -198,6 +203,7 @@
         touchbar.updateItem(PLAYBACK_SLIDER, {
           value: ratio,
           label: formatTimestamp(targetTime),
+          duration: currentMedia.duration,
         })
       }
     }

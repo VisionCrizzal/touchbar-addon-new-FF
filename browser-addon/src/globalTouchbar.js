@@ -2,7 +2,7 @@
  * Global Firefox Touch Bar layout builders and action dispatcher
  */
 
-import { getFaviconBase64 } from './faviconCache'
+import { getCachedFaviconBase64, warmFavicons } from './faviconCache'
 
 function truncateLabel(text, maxLen = 36) {
   const clean = (text || 'New Tab').trim()
@@ -39,12 +39,10 @@ export function buildNavigationItems(activeTab) {
   ]
 }
 
-export async function buildScrubberItemsAsync(windowTabs = []) {
-  const favicons = await Promise.all(
-    windowTabs.map(tab => getFaviconBase64(tab.favIconUrl))
-  )
-
+export function buildScrubberItemsSync(windowTabs = [], onFaviconsLoaded = null) {
   let selectedIndex = 0
+  const favIconUrls = []
+
   const items = windowTabs.map((tab, idx) => {
     if (tab.active) {
       selectedIndex = idx
@@ -59,7 +57,10 @@ export async function buildScrubberItemsAsync(windowTabs = []) {
       symbol = 'pin.fill'
     }
 
-    const favicon = favicons[idx]
+    if (tab.favIconUrl) {
+      favIconUrls.push(tab.favIconUrl)
+    }
+    const favicon = getCachedFaviconBase64(tab.favIconUrl)
 
     return {
       id: String(tab.id),
@@ -70,18 +71,34 @@ export async function buildScrubberItemsAsync(windowTabs = []) {
     }
   })
 
+  warmFavicons(favIconUrls, onFaviconsLoaded)
+
   return {
     items,
     selectedIndex: items.length > 0 ? selectedIndex : undefined,
   }
 }
 
-export async function buildGlobalRightItemsAsync(activeTab, windowTabs, settings) {
+export async function buildScrubberItemsAsync(
+  windowTabs = [],
+  onFaviconsLoaded = null
+) {
+  return buildScrubberItemsSync(windowTabs, onFaviconsLoaded)
+}
+
+export async function buildGlobalRightItemsAsync(
+  activeTab,
+  windowTabs,
+  settings,
+  onFaviconsLoaded = null
+) {
   const items = []
 
   if (settings.showTabScrubber) {
-    const { items: tabItems, selectedIndex } =
-      await buildScrubberItemsAsync(windowTabs)
+    const { items: tabItems, selectedIndex } = buildScrubberItemsSync(
+      windowTabs,
+      onFaviconsLoaded
+    )
     items.push({
       type: 'scrubber',
       name: '__global_tabs',
@@ -141,6 +158,7 @@ export async function composeTouchbarLayoutAsync({
   settings,
   modeToggle = null,
   showTypingReopen = false,
+  onFaviconsLoaded = null,
 }) {
   const navItems = settings.showNavigation ? buildNavigationItems(activeTab) : []
 
@@ -196,7 +214,8 @@ export async function composeTouchbarLayoutAsync({
   const rightItems = await buildGlobalRightItemsAsync(
     activeTab,
     windowTabs,
-    settings
+    settings,
+    onFaviconsLoaded
   )
   if (leftItems.length > 0 && rightItems.length > 0) {
     return [

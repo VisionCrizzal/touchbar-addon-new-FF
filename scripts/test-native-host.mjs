@@ -72,6 +72,19 @@ function createFrameReader(proc) {
   }
 }
 
+function assertPong(pong) {
+  assert.equal(pong.type, 'ping')
+  assert.equal(pong.success, true)
+  assert.equal(pong.value, 'pong')
+  assert.equal(pong.protocolVersion, 1)
+  assert.equal(pong.platform, 'macos')
+  assert.equal(Array.isArray(pong.capabilities), true)
+  assert.equal(pong.capabilities.includes('tabs'), true)
+  assert.equal(pong.capabilities.includes('media'), true)
+  assert.equal(pong.capabilities.includes('typing'), true)
+  assert.equal(pong.capabilities.includes('emoji'), true)
+}
+
 async function run() {
   console.log(`Testing Native Messaging helper: ${binPath}`)
   const proc = spawn(binPath, [], { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -87,11 +100,11 @@ async function run() {
 
   const readFrame = createFrameReader(proc)
 
-  // 1. ping -> pong
+  // 1. ping -> pong (Protocol v1 capabilities handshake)
   sendFrame(proc, { type: 'ping' })
   const pong = await readFrame()
-  assert.deepEqual(pong, { type: 'ping', success: true, value: 'pong' })
-  console.log('PASS 1/9: ping -> pong')
+  assertPong(pong)
+  console.log('PASS 1/9: ping -> pong (Protocol v1 capabilities)')
 
   // 2. malformed JSON -> success: false
   sendFrame(proc, '{not-json')
@@ -122,7 +135,7 @@ async function run() {
   sendFrame(proc, { type: 'dismiss_touchbar' })
   sendFrame(proc, { type: 'ping' })
   const followUp1 = await readFrame()
-  assert.deepEqual(followUp1, { type: 'ping', success: true, value: 'pong' })
+  assertPong(followUp1)
   console.log('PASS 4/9: null slider layout, update_item, dismiss_touchbar')
 
   // 5. Edge clone config (glassStyle + replaceNative + fullWidth) + segmented + compact buttons + favicon scrubber
@@ -319,20 +332,56 @@ async function run() {
         name: 'playback-slider',
         label: '1:23',
         value: 0.4,
-        color: '#ff0000',
+        duration: 207,
+        color: '#ff2d20',
+      },
+      {
+        type: 'button',
+        name: 'media-captions',
+        label: '',
+        symbol: 'captions.bubble.fill',
+        bezelColor: '#cc0000',
+        enabled: true,
+        width: 36,
+      },
+      {
+        type: 'button',
+        name: 'media-back-10',
+        label: '',
+        symbol: 'gobackward.10',
+        width: 36,
+      },
+      {
+        type: 'button',
+        name: 'media-fwd-10',
+        label: '',
+        symbol: 'goforward.10',
+        width: 36,
       },
     ],
   })
   sendFrame(proc, {
     type: 'update_item',
     name: 'playback-slider',
-    values: { label: '2:10', value: 0.65 },
+    values: { label: '0:00', value: 0.0, duration: 207 },
   })
+  sendFrame(proc, {
+    type: 'update_item',
+    name: 'media-captions',
+    values: { symbol: 'captions.bubble', bezelColor: '' },
+  })
+  sendFrame(proc, { type: 'set_config', glassStyle: false })
+  sendFrame(proc, {
+    type: 'update_item',
+    name: 'playback-slider',
+    values: { label: '3:27', value: 1.0, duration: 207 },
+  })
+  sendFrame(proc, { type: 'set_config', glassStyle: true })
   sendFrame(proc, { type: 'dismiss_touchbar' })
   sendFrame(proc, { type: 'ping' })
   const followUp2 = await readFrame()
-  assert.deepEqual(followUp2, { type: 'ping', success: true, value: 'pong' })
-  console.log('PASS 7/9: scrubber rapid title/count churn + media layout transition + GlassSlider update + ping')
+  assertPong(followUp2)
+  console.log('PASS 7/9: scrubber churn + new Media Slider (Classic & Glass, duration) + YouTube CC + ping')
 
   // 8. Typing suggestions (EN + VI), Emoji picker expansion, background layout + glass toggle, blur
   sendFrame(proc, {
@@ -383,7 +432,7 @@ async function run() {
   sendFrame(proc, { type: 'dismiss_touchbar' })
   sendFrame(proc, { type: 'ping' })
   const typingPing = await readFrame()
-  assert.deepEqual(typingPing, { type: 'ping', success: true, value: 'pong' })
+  assertPong(typingPing)
   console.log('PASS 8/9: typing_focus (EN/VI) + typing_context + emoji picker expand + glass toggle + typing_blur + ping')
 
   // 9. EOF clean exit within 3s

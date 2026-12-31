@@ -22,10 +22,14 @@ async function init() {
   await loadTouchbarPackets({
     enableGenericMedia: settings.enableGenericMedia,
     enableTypingSuggestions: settings.enableTypingSuggestions,
+    enableUserscriptBridge: settings.enableUserscriptBridge,
+    userscriptAllowedDomains: settings.userscriptAllowedDomains,
   })
   await rehydrateOpenTabs({
     enableGenericMedia: settings.enableGenericMedia,
     enableTypingSuggestions: settings.enableTypingSuggestions,
+    enableUserscriptBridge: settings.enableUserscriptBridge,
+    userscriptAllowedDomains: settings.userscriptAllowedDomains,
   })
 }
 

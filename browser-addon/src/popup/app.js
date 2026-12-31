@@ -54,6 +54,29 @@ async function handleToggleSetting(key, inputEl) {
       inputEl.checked = Boolean(state.settings[key])
       inputEl.disabled = false
     }
+    if (key === 'enableUserscriptBridge' && state.route === '/settings') {
+      render()
+    }
+  }
+}
+
+async function handleUpdateAllowedDomains(nextDomains) {
+  if (!state.settings || state.saving) return
+  state.saving = true
+  render()
+
+  try {
+    const updated = await updateSettings({
+      userscriptAllowedDomains: nextDomains,
+    })
+    if (updated && typeof updated === 'object') {
+      state.settings = updated
+    }
+  } finally {
+    state.saving = false
+    if (state.route === '/settings') {
+      render()
+    }
   }
 }
 
@@ -83,8 +106,10 @@ function render() {
       createNavigationHeader('Settings', () => navigate('/')),
       renderSettings({
         settings: state.settings,
+        status: state.status,
         saving: state.saving,
         onToggle: handleToggleSetting,
+        onUpdateAllowedDomains: handleUpdateAllowedDomains,
       }),
     ])
     root.replaceChildren(shell)

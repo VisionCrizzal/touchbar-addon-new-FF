@@ -453,7 +453,7 @@ final class TouchBarComponent: NSObject {
       enabled: Bool,
       width: CGFloat?
     )
-    case slider(label: String?, value: Double, color: NSColor?)
+    case slider(label: String?, value: Double, color: NSColor?, duration: Double?)
     case label(text: String, color: NSColor?)
     case spacer(size: SpacerSize)
     case scrubber(items: [ScrubberItemSpec], selectedIndex: Int?)
@@ -598,38 +598,21 @@ final class TouchBarComponent: NSObject {
       buttonItem.isEnabled = enabled
       return buttonItem
 
-    case .slider(let label, let value, let color):
-      if glassStyle {
-        let customItem = NSCustomTouchBarItem(identifier: identifier)
-        let sliderView = GlassSliderView(
-          label: label,
-          value: value,
-          color: color
-        )
-        sliderView.onValueCommitted = { [weak self] newValue in
-          self?.triggerSliderAction(value: newValue)
-        }
-        self.glassSlider = sliderView
-        customItem.view = sliderView
-        return customItem
+    case .slider(let label, let value, let color, let duration):
+      let customItem = NSCustomTouchBarItem(identifier: identifier)
+      let sliderView = GlassSliderView(
+        label: label,
+        value: value,
+        color: color,
+        duration: duration,
+        glassStyle: glassStyle
+      )
+      sliderView.onValueCommitted = { [weak self] newValue in
+        self?.triggerSliderAction(value: newValue)
       }
-
-      let sliderItem = NSSliderTouchBarItem(identifier: identifier)
-      sliderItem.target = self
-      sliderItem.action = #selector(sliderAction(_:))
-      sliderItem.label = label
-
-      let slider = sliderItem.slider
-      slider.minValue = 0.0
-      slider.maxValue = 1.0
-      slider.isContinuous = false
-      slider.doubleValue = value.isFinite ? min(max(value, 0.0), 1.0) : 0.0
-      slider.trackFillColor = color
-      slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
-      let minWidth = slider.widthAnchor.constraint(greaterThanOrEqualToConstant: 220)
-      minWidth.priority = .defaultHigh
-      minWidth.isActive = true
-      return sliderItem
+      self.glassSlider = sliderView
+      customItem.view = sliderView
+      return customItem
 
     case .label(let text, let color):
       let customItem = NSCustomTouchBarItem(identifier: identifier)
@@ -807,14 +790,15 @@ final class TouchBarComponent: NSObject {
     case .slider:
       let value = (spec.value?.isFinite == true) ? (spec.value ?? 0.0) : 0.0
       let color = spec.color.flatMap { NSColor.from(hex: $0) }
-      component = .slider(label: spec.label, value: value, color: color)
-      if let glassSlider = glassSlider {
-        glassSlider.update(label: spec.label, value: value, color: color, resetColorIfNil: true)
-      } else if let sliderItem = touchBarItem as? NSSliderTouchBarItem {
-        sliderItem.label = spec.label
-        sliderItem.slider.doubleValue = min(max(value, 0.0), 1.0)
-        sliderItem.slider.trackFillColor = color
-      }
+      let duration = (spec.duration?.isFinite == true && (spec.duration ?? 0) > 0) ? spec.duration : nil
+      component = .slider(label: spec.label, value: value, color: color, duration: duration)
+      glassSlider?.update(
+        label: spec.label,
+        value: value,
+        color: color,
+        duration: duration,
+        resetColorIfNil: true
+      )
 
     case .label:
       let text = spec.label ?? ""
@@ -909,19 +893,12 @@ final class TouchBarComponent: NSObject {
 
     case .slider:
       let newColor = values.color.flatMap { NSColor.from(hex: $0) }
-      if let glassSlider = glassSlider {
-        glassSlider.update(label: values.label, value: values.value, color: newColor)
-      } else if let slider = touchBarItem as? NSSliderTouchBarItem {
-        if let newValue = values.value, newValue.isFinite {
-          slider.slider.doubleValue = min(max(newValue, 0.0), 1.0)
-        }
-        if let newLabel = values.label {
-          slider.label = newLabel
-        }
-        if let newColor = newColor {
-          slider.slider.trackFillColor = newColor
-        }
-      }
+      glassSlider?.update(
+        label: values.label,
+        value: values.value,
+        color: newColor,
+        duration: values.duration
+      )
 
     case .label:
       guard let customItem = touchBarItem as? NSCustomTouchBarItem,

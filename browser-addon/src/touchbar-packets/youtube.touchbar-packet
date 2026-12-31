@@ -171,10 +171,13 @@ function findActiveVideo() {
 function setupVideoPage(attempt = 0) {
   const PLAYBACK_SLIDER = 'playback-slider'
   const MEDIA_PLAYPAUSE_BUTTON = 'media-playpause'
+  const MEDIA_CAPTIONS_BUTTON = 'media-captions'
   const MEDIA_BACK_10 = 'media-back-10'
   const MEDIA_FWD_10 = 'media-fwd-10'
   const SYMBOL_PLAY = 'play.fill'
   const SYMBOL_PAUSE = 'pause.fill'
+  const SYMBOL_CC_ON = 'captions.bubble.fill'
+  const SYMBOL_CC_OFF = 'captions.bubble'
 
   const video = findActiveVideo()
   if (!video) {
@@ -189,12 +192,58 @@ function setupVideoPage(attempt = 0) {
 
   let lastSyncAt = 0
 
+  const getCaptionsButtonEl = () =>
+    document.querySelector(
+      '#movie_player .ytp-subtitles-button, .ytp-subtitles-button'
+    )
+
+  const getCaptionsState = () => {
+    const btn = getCaptionsButtonEl()
+    if (!btn) {
+      return { available: false, active: false }
+    }
+    const hidden =
+      btn.style.display === 'none' ||
+      btn.getAttribute('aria-disabled') === 'true' ||
+      Boolean(btn.disabled)
+    const available = !hidden
+    const active = available && btn.getAttribute('aria-pressed') === 'true'
+    return { available, active }
+  }
+
+  const getValidDuration = () =>
+    Number.isFinite(video.duration) && video.duration > 0
+      ? video.duration
+      : undefined
+
   const sendInitialLayout = () => {
+    const ccState = getCaptionsState()
+
     const playPauseButton = {
       type: 'button',
       name: MEDIA_PLAYPAUSE_BUTTON,
       label: '',
       symbol: video.paused ? SYMBOL_PLAY : SYMBOL_PAUSE,
+      width: 36,
+    }
+
+    const duration = getValidDuration()
+    const playbackSlider = {
+      type: 'slider',
+      name: PLAYBACK_SLIDER,
+      label: formatTimestamp(video.currentTime),
+      value: getProgressRatio(video),
+      ...(duration ? { duration } : {}),
+      color: '#ff2d20',
+    }
+
+    const captionsButton = {
+      type: 'button',
+      name: MEDIA_CAPTIONS_BUTTON,
+      label: '',
+      symbol: ccState.active ? SYMBOL_CC_ON : SYMBOL_CC_OFF,
+      ...(ccState.active ? { bezelColor: '#cc0000' } : {}),
+      enabled: ccState.available,
       width: 36,
     }
 
@@ -214,20 +263,13 @@ function setupVideoPage(attempt = 0) {
       width: 36,
     }
 
-    const playbackSlider = {
-      type: 'slider',
-      name: PLAYBACK_SLIDER,
-      label: formatTimestamp(video.currentTime),
-      value: getProgressRatio(video),
-      color: '#ff0000',
-    }
-
     lastSyncAt = Date.now()
     touchbar.changeLayout([
       playPauseButton,
+      playbackSlider,
+      captionsButton,
       skipBackButton,
       skipForwardButton,
-      playbackSlider,
     ])
   }
 
@@ -237,23 +279,40 @@ function setupVideoPage(attempt = 0) {
     })
   }
 
+  let lastCCKey = ''
+  const syncCaptions = (force = false) => {
+    const ccState = getCaptionsState()
+    const nextKey = `${ccState.available}:${ccState.active}`
+    if (!force && nextKey === lastCCKey) return
+    lastCCKey = nextKey
+    touchbar.updateItem(MEDIA_CAPTIONS_BUTTON, {
+      symbol: ccState.active ? SYMBOL_CC_ON : SYMBOL_CC_OFF,
+      bezelColor: ccState.active ? '#cc0000' : '',
+      enabled: ccState.available,
+    })
+  }
+
   const syncSlider = (force = false) => {
     const now = Date.now()
     if (!force && now - lastSyncAt < 400) {
       return
     }
     lastSyncAt = now
+    const duration = getValidDuration()
     touchbar.updateItem(PLAYBACK_SLIDER, {
       value: getProgressRatio(video),
       label: formatTimestamp(video.currentTime),
+      ...(duration ? { duration } : {}),
     })
   }
 
   sendInitialLayout()
+  syncCaptions(true)
 
   const onPlay = () => {
     syncPlayPause()
     syncSlider(true)
+    syncCaptions(false)
   }
 
   const onPauseOrEnd = () => {
@@ -267,6 +326,7 @@ function setupVideoPage(attempt = 0) {
 
   const onImmediateSync = () => {
     syncSlider(true)
+    syncCaptions(false)
   }
 
   video.addEventListener('play', onPlay)
@@ -277,7 +337,33 @@ function setupVideoPage(attempt = 0) {
   video.addEventListener('durationchange', onImmediateSync)
   video.addEventListener('seeked', onImmediateSync)
 
+  let ccObserver = null
+  const ccHost =
+    document.querySelector('#movie_player .ytp-right-controls') ||
+    getCaptionsButtonEl()
+  if (ccHost && typeof MutationObserver !== 'undefined') {
+    ccObserver = new MutationObserver(() => syncCaptions(false))
+    ccObserver.observe(ccHost, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-pressed', 'style', 'disabled', 'aria-disabled'],
+    })
+  }
+
+  let ccRetryTimer = setTimeout(() => {
+    ccRetryTimer = null
+    syncCaptions(false)
+  }, 1200)
+
   cleanupListeners.push(() => {
+    if (ccRetryTimer !== null) {
+      clearTimeout(ccRetryTimer)
+      ccRetryTimer = null
+    }
+    if (ccObserver) {
+      ccObserver.disconnect()
+      ccObserver = null
+    }
     video.removeEventListener('play', onPlay)
     video.removeEventListener('pause', onPauseOrEnd)
     video.removeEventListener('ended', onPauseOrEnd)
@@ -302,6 +388,14 @@ function setupVideoPage(attempt = 0) {
             video.pause()
           }
           break
+        case MEDIA_CAPTIONS_BUTTON: {
+          const btn = getCaptionsButtonEl()
+          if (btn && getCaptionsState().available) {
+            btn.click()
+            setTimeout(() => syncCaptions(true), 120)
+          }
+          break
+        }
         case MEDIA_BACK_10:
           video.currentTime = Math.max(0, (video.currentTime || 0) - 10)
           syncSlider(true)
@@ -331,6 +425,7 @@ function setupVideoPage(attempt = 0) {
           touchbar.updateItem(PLAYBACK_SLIDER, {
             value: ratio,
             label: formatTimestamp(targetTime),
+            duration: video.duration,
           })
         }
       }

@@ -25,6 +25,12 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
 
   private var isGlobalItemShown = false
   private var isStripPresented = false
+  private var isExplicitlyDismissed = false
+  private var isSystemSleeping = false
+  private var isUpdatingStripVisibility = false
+  private var recentRePresentTimestamps: [TimeInterval] = []
+  private var visibilityObservation: NSKeyValueObservation?
+
   var autoPresentOnFocus = true
   var replaceNativeTouchBar = true
   var fullWidthMode = false
@@ -33,12 +39,21 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
   private(set) var displayMode: DisplayMode = .browser
   private(set) var isTypingFocused = false
   private var isCollapsedByUser = false
-  let typingBarController = TypingBarController()
+  private var _typingBarController: TypingBarController?
+  var typingBarController: TypingBarController {
+    if let existing = _typingBarController {
+      return existing
+    }
+    let controller = TypingBarController()
+    controller.updateGlassStyle(useGlassStyle)
+    _typingBarController = controller
+    return controller
+  }
   private(set) var isFirefoxFrontmost = false
   private(set) var firefoxHasVisibleWindow = true
 
   var shouldShowForFirefox: Bool {
-    isFirefoxFrontmost && firefoxHasVisibleWindow
+    isFirefoxFrontmost && firefoxHasVisibleWindow && !isSystemSleeping
   }
 
   var layoutComponents: [TouchBarComponent] = [] {
@@ -48,11 +63,16 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
         isCollapsedByUser = false
         displayMode = .browser
         updateTouchbarStrip()
-        touchbarStripVisible = false
-      } else if displayMode == .browser {
-        updateTouchbarStrip()
-        if shouldShowForFirefox && !touchbarStrip.isVisible && autoPresentOnFocus {
-          touchbarStripVisible = true
+        if !shouldShowForFirefox || isExplicitlyDismissed || !replaceNativeTouchBar {
+          touchbarStripVisible = false
+        }
+      } else {
+        isExplicitlyDismissed = false
+        if displayMode == .browser {
+          updateTouchbarStrip()
+          if shouldShowForFirefox && !touchbarStrip.isVisible && autoPresentOnFocus {
+            touchbarStripVisible = true
+          }
         }
       }
     }
@@ -62,11 +82,19 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
     let strip = NSTouchBar()
     strip.defaultItemIdentifiers = []
     strip.delegate = self
+    visibilityObservation = strip.observe(\.isVisible, options: [.new]) { [weak self] _, change in
+      let nowVisible = change.newValue ?? false
+      Task { @MainActor [weak self] in
+        self?.handleStripVisibilityChanged(nowVisible)
+      }
+    }
     return strip
   }()
 
   var touchbarStripVisible: Bool {
     set {
+      isUpdatingStripVisibility = true
+      defer { isUpdatingStripVisibility = false }
       if newValue {
         TouchBarHideSystemModalCloseButton(replaceNativeTouchBar)
         if replaceNativeTouchBar {
@@ -90,6 +118,41 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
     get {
       touchbarStrip.isVisible
     }
+  }
+
+  func dismissExplicitly() {
+    isExplicitlyDismissed = true
+    touchbarStripVisible = false
+  }
+
+  func setSystemSleeping(_ sleeping: Bool) {
+    guard isSystemSleeping != sleeping else { return }
+    isSystemSleeping = sleeping
+    if sleeping {
+      touchbarStripVisible = false
+    } else if shouldShowForFirefox && autoPresentOnFocus && !isExplicitlyDismissed {
+      updateTouchbarStrip()
+      touchbarStripVisible = true
+    }
+  }
+
+  private func handleStripVisibilityChanged(_ isVisible: Bool) {
+    guard !isVisible,
+          !isUpdatingStripVisibility,
+          shouldShowForFirefox,
+          autoPresentOnFocus,
+          replaceNativeTouchBar,
+          !isExplicitlyDismissed else {
+      return
+    }
+
+    let now = ProcessInfo.processInfo.systemUptime
+    recentRePresentTimestamps.removeAll { now - $0 > 1.0 }
+    guard recentRePresentTimestamps.count < 3 else { return }
+    recentRePresentTimestamps.append(now)
+
+    updateTouchbarStrip()
+    touchbarStripVisible = true
   }
 
   @discardableResult
@@ -131,7 +194,7 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
     }
 
     if glassChanged {
-      typingBarController.updateGlassStyle(useGlassStyle)
+      _typingBarController?.updateGlassStyle(useGlassStyle)
     }
 
     if !layoutComponents.isEmpty || displayMode != .browser {
@@ -163,12 +226,16 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
     let isActive = shouldShowForFirefox
 
     if isActive {
+      if !wasActive {
+        isExplicitlyDismissed = false
+      }
       if !replaceNativeTouchBar {
         showGlobalTouchBarItem()
       } else {
         removeControlStripOnly()
       }
-      if autoPresentOnFocus && !layoutComponents.isEmpty && (!wasActive || !touchbarStrip.isVisible) {
+      if autoPresentOnFocus && !isExplicitlyDismissed && (!layoutComponents.isEmpty || replaceNativeTouchBar) && (!wasActive || !touchbarStrip.isVisible) {
+        updateTouchbarStrip()
         touchbarStripVisible = true
       }
     } else {
@@ -183,7 +250,11 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
   func updateTouchbarStrip() {
     switch displayMode {
     case .browser:
-      touchbarStrip.defaultItemIdentifiers = layoutComponents.map { $0.identifier }
+      if layoutComponents.isEmpty && shouldShowForFirefox && replaceNativeTouchBar && !isExplicitlyDismissed {
+        touchbarStrip.defaultItemIdentifiers = [.flexibleSpace]
+      } else {
+        touchbarStrip.defaultItemIdentifiers = layoutComponents.map { $0.identifier }
+      }
     case .typingCandidates:
       touchbarStrip.defaultItemIdentifiers = typingBarController.candidateIdentifiers
     case .emojiPicker:
@@ -282,7 +353,7 @@ final class TouchBarHandler: NSObject, NSTouchBarDelegate {
       }
       return closeItem
     default:
-      if let typingItem = typingBarController.makeItem(for: identifier) {
+      if let typingItem = _typingBarController?.makeItem(for: identifier) {
         return typingItem
       }
       if let component = layoutComponents.first(where: { $0.identifier == identifier }) {

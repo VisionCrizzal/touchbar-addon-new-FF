@@ -48,6 +48,7 @@ struct ComponentSpec: Decodable, Sendable {
   let enabled: Bool?
   let width: Double?
   let value: Double?
+  let duration: Double?
   let size: String?
   let items: [ScrubberItemSpec]?
   let selectedIndex: Int?
@@ -63,6 +64,7 @@ struct ComponentUpdateValues: Decodable, Sendable {
   let bezelColor: String?
   let enabled: Bool?
   let value: Double?
+  let duration: Double?
   let items: [ScrubberItemSpec]?
   let selectedIndex: Int?
 }
@@ -71,11 +73,32 @@ struct PingResponse: Encodable, Sendable {
   let type: String
   let success: Bool
   let value: String
+  let protocolVersion: Int
+  let platform: String
+  let capabilities: [String]
 
-  init(type: String = "ping", success: Bool = true, value: String = "pong") {
+  init(
+    type: String = "ping",
+    success: Bool = true,
+    value: String = "pong",
+    protocolVersion: Int = 1,
+    platform: String = "macos",
+    capabilities: [String] = [
+      "tabs",
+      "media",
+      "typing",
+      "emoji",
+      "replace_native",
+      "full_width",
+      "glass_style",
+    ]
+  ) {
     self.type = type
     self.success = success
     self.value = value
+    self.protocolVersion = protocolVersion
+    self.platform = platform
+    self.capabilities = capabilities
   }
 }
 

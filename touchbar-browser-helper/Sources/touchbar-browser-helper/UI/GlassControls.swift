@@ -458,12 +458,12 @@ final class GlassScrubberSelectionStyle: NSScrubberSelectionStyle {
   }
 }
 
-/// Custom compact Dark Glass scrub track replacing macOS's oversized white slider knob.
+/// Custom compact media scrub track with slim circular thumb replacing macOS's chunky stock slider.
 @MainActor
 final class GlassScrubTrackView: NSView {
-  private let knobWidth: CGFloat = 10
-  private let knobHeight: CGFloat = 16
-  private let trackHeight: CGFloat = 4
+  private let knobDiameter: CGFloat = 12
+  private let restTrackHeight: CGFloat = 4
+  private let activeTrackHeight: CGFloat = 5.5
 
   private let trackBgLayer = CALayer()
   private let trackFillLayer = CALayer()
@@ -471,7 +471,6 @@ final class GlassScrubTrackView: NSView {
 
   private(set) var value: Double = 0.0
   private(set) var isDragging: Bool = false
-  private var activeTouchIdentity: (any NSObjectProtocol & NSCopying)?
 
   var trackColor: NSColor? {
     didSet {
@@ -482,27 +481,24 @@ final class GlassScrubTrackView: NSView {
     }
   }
 
-  var onValueCommitted: ((Double) -> Void)?
-
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     wantsLayer = true
-    allowedTouchTypes = [.direct]
     translatesAutoresizingMaskIntoConstraints = false
     layer?.masksToBounds = false
 
     trackBgLayer.backgroundColor = NSColor(white: 1.0, alpha: 0.24).cgColor
-    trackBgLayer.cornerRadius = trackHeight / 2
+    trackBgLayer.cornerRadius = restTrackHeight / 2
     trackBgLayer.cornerCurve = .continuous
 
     trackFillLayer.backgroundColor = NSColor.systemBlue.cgColor
-    trackFillLayer.cornerRadius = trackHeight / 2
+    trackFillLayer.cornerRadius = restTrackHeight / 2
     trackFillLayer.cornerCurve = .continuous
 
-    knobLayer.bounds = CGRect(x: 0, y: 0, width: knobWidth, height: knobHeight)
-    knobLayer.cornerRadius = knobWidth / 2
+    knobLayer.bounds = CGRect(x: 0, y: 0, width: knobDiameter, height: knobDiameter)
+    knobLayer.cornerRadius = knobDiameter / 2
     knobLayer.cornerCurve = .continuous
-    knobLayer.backgroundColor = NSColor(white: 0.96, alpha: 1.0).cgColor
+    knobLayer.backgroundColor = NSColor(white: 0.98, alpha: 1.0).cgColor
     knobLayer.borderWidth = 0.5
     knobLayer.borderColor = NSColor(white: 1.0, alpha: 0.95).cgColor
     knobLayer.shadowColor = NSColor.black.cgColor
@@ -535,118 +531,89 @@ final class GlassScrubTrackView: NSView {
     updateLayerFrames()
   }
 
-  private func updateLayerFrames() {
-    let minX = knobWidth / 2
-    let maxX = max(minX, bounds.width - knobWidth / 2)
-    let span = max(0, maxX - minX)
-    let trackY = (bounds.height - trackHeight) / 2
-    let knobCenterX = minX + CGFloat(value) * span
-
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    trackBgLayer.frame = CGRect(x: minX, y: trackY, width: span, height: trackHeight)
-    trackFillLayer.frame = CGRect(
-      x: minX,
-      y: trackY,
-      width: max(0, knobCenterX - minX),
-      height: trackHeight
-    )
-    knobLayer.position = CGPoint(x: knobCenterX, y: bounds.midY)
-    CATransaction.commit()
+  func setLocalValue(_ newValue: Double) {
+    guard newValue.isFinite else { return }
+    value = min(max(newValue, 0.0), 1.0)
+    updateLayerFrames()
   }
 
-  private func valueForX(_ x: CGFloat) -> Double {
-    let minX = knobWidth / 2
-    let maxX = max(minX, bounds.width - knobWidth / 2)
+  func setDragging(_ dragging: Bool) {
+    guard isDragging != dragging else { return }
+    isDragging = dragging
+    updateLayerFrames()
+    TouchBarMotion.animateScale(knobLayer, to: dragging ? 1.25 : 1.0)
+  }
+
+  func valueForX(_ x: CGFloat) -> Double {
+    let minX = knobDiameter / 2
+    let maxX = max(minX, bounds.width - knobDiameter / 2)
     let span = maxX - minX
     guard span > 0 else { return 0.0 }
     let ratio = Double((x - minX) / span)
     return min(max(ratio, 0.0), 1.0)
   }
 
-  override func touchesBegan(with event: NSEvent) {
-    if activeTouchIdentity != nil { return }
-    guard let touch = event.touches(matching: .began, in: self).first else { return }
-    activeTouchIdentity = touch.identity
-    isDragging = true
-    value = valueForX(touch.location(in: self).x)
-    updateLayerFrames()
-    TouchBarMotion.animateScale(knobLayer, to: 1.22)
-  }
+  private func updateLayerFrames() {
+    let currentTrackHeight = isDragging ? activeTrackHeight : restTrackHeight
+    let minX = knobDiameter / 2
+    let maxX = max(minX, bounds.width - knobDiameter / 2)
+    let span = max(0, maxX - minX)
+    let trackY = (bounds.height - currentTrackHeight) / 2
+    let knobCenterX = minX + CGFloat(value) * span
 
-  override func touchesMoved(with event: NSEvent) {
-    guard let identity = activeTouchIdentity else { return }
-    guard let touch = event.touches(matching: .moved, in: self).first(where: { $0.identity.isEqual(identity) }) else {
-      return
-    }
-    value = valueForX(touch.location(in: self).x)
-    updateLayerFrames()
-  }
-
-  override func touchesEnded(with event: NSEvent) {
-    guard let identity = activeTouchIdentity else { return }
-    guard let touch = event.touches(matching: .ended, in: self).first(where: { $0.identity.isEqual(identity) }) else {
-      return
-    }
-    activeTouchIdentity = nil
-    value = valueForX(touch.location(in: self).x)
-    updateLayerFrames()
-    isDragging = false
-    TouchBarMotion.animateScale(knobLayer, to: 1.0)
-    onValueCommitted?(value)
-  }
-
-  override func touchesCancelled(with event: NSEvent) {
-    activeTouchIdentity = nil
-    isDragging = false
-    TouchBarMotion.animateScale(knobLayer, to: 1.0)
-  }
-
-  override func mouseDown(with event: NSEvent) {
-    isDragging = true
-    let pt = convert(event.locationInWindow, from: nil)
-    value = valueForX(pt.x)
-    updateLayerFrames()
-    TouchBarMotion.animateScale(knobLayer, to: 1.22)
-  }
-
-  override func mouseDragged(with event: NSEvent) {
-    guard isDragging else { return }
-    let pt = convert(event.locationInWindow, from: nil)
-    value = valueForX(pt.x)
-    updateLayerFrames()
-  }
-
-  override func mouseUp(with event: NSEvent) {
-    guard isDragging else { return }
-    let pt = convert(event.locationInWindow, from: nil)
-    value = valueForX(pt.x)
-    updateLayerFrames()
-    isDragging = false
-    TouchBarMotion.animateScale(knobLayer, to: 1.0)
-    onValueCommitted?(value)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    trackBgLayer.cornerRadius = currentTrackHeight / 2
+    trackFillLayer.cornerRadius = currentTrackHeight / 2
+    trackBgLayer.frame = CGRect(x: minX, y: trackY, width: span, height: currentTrackHeight)
+    trackFillLayer.frame = CGRect(
+      x: minX,
+      y: trackY,
+      width: max(0, knobCenterX - minX),
+      height: currentTrackHeight
+    )
+    knobLayer.position = CGPoint(x: knobCenterX, y: bounds.midY)
+    CATransaction.commit()
   }
 }
 
-/// Dark Glass container for media slider with tabular monospaced timestamp label (zero horizontal jitter).
+/// Sleek media scrub slider used in both Dark Glass and Classic modes with full-container edge-proof touch tracking.
 @MainActor
 final class GlassSliderView: NSView {
+  private static let edgeSnapThreshold = 0.015
+
   private let surfaceLayer = GlassSurfaceLayer()
   private let timestampLabel = NSTextField(labelWithString: "")
   private let trackView = GlassScrubTrackView(frame: .zero)
+  private let useGlassStyle: Bool
 
-  var onValueCommitted: ((Double) -> Void)? {
-    get { trackView.onValueCommitted }
-    set { trackView.onValueCommitted = newValue }
-  }
+  private var activeTouchIdentity: (any NSObjectProtocol & NSCopying)?
+  private var isMouseDragging = false
+  private var mediaDuration: Double?
 
-  init(label: String?, value: Double, color: NSColor?) {
-    super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 30))
+  var onValueCommitted: ((Double) -> Void)?
+
+  init(
+    label: String?,
+    value: Double,
+    color: NSColor?,
+    duration: Double? = nil,
+    glassStyle: Bool = true
+  ) {
+    self.useGlassStyle = glassStyle
+    super.init(frame: NSRect(x: 0, y: 0, width: 220, height: 30))
     wantsLayer = true
+    allowedTouchTypes = [.direct]
     translatesAutoresizingMaskIntoConstraints = false
 
-    surfaceLayer.isSubtle = true
-    layer?.addSublayer(surfaceLayer)
+    if glassStyle {
+      surfaceLayer.isSubtle = true
+      layer?.addSublayer(surfaceLayer)
+    } else {
+      layer?.cornerRadius = 7.0
+      layer?.cornerCurve = .continuous
+      layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.14).cgColor
+    }
 
     timestampLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     timestampLabel.textColor = NSColor(white: 0.92, alpha: 1.0)
@@ -667,7 +634,7 @@ final class GlassSliderView: NSView {
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
 
-    let minWidth = widthAnchor.constraint(greaterThanOrEqualToConstant: 230)
+    let minWidth = widthAnchor.constraint(greaterThanOrEqualToConstant: 200)
     minWidth.priority = .defaultHigh
 
     NSLayoutConstraint.activate([
@@ -680,7 +647,7 @@ final class GlassSliderView: NSView {
       stack.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
 
-    update(label: label, value: value, color: color, resetColorIfNil: true)
+    update(label: label, value: value, color: color, duration: duration, resetColorIfNil: true)
   }
 
   @available(*, unavailable)
@@ -690,23 +657,39 @@ final class GlassSliderView: NSView {
 
   override func layout() {
     super.layout()
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    surfaceLayer.frame = bounds
-    CATransaction.commit()
+    if useGlassStyle {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      surfaceLayer.frame = bounds
+      CATransaction.commit()
+    }
   }
 
-  func update(label: String?, value: Double?, color: NSColor?, resetColorIfNil: Bool = false) {
-    if let label = label {
-      timestampLabel.stringValue = label
-      timestampLabel.isHidden = label.isEmpty
+  func update(
+    label: String?,
+    value: Double?,
+    color: NSColor?,
+    duration: Double? = nil,
+    resetColorIfNil: Bool = false
+  ) {
+    if let duration = duration {
+      mediaDuration = (duration.isFinite && duration > 0) ? duration : nil
     } else if resetColorIfNil {
-      timestampLabel.stringValue = ""
-      timestampLabel.isHidden = true
+      mediaDuration = nil
     }
 
-    if let value = value {
-      trackView.setValueFromRemote(value)
+    if !trackView.isDragging {
+      if let label = label {
+        timestampLabel.stringValue = label
+        timestampLabel.isHidden = label.isEmpty
+      } else if resetColorIfNil {
+        timestampLabel.stringValue = ""
+        timestampLabel.isHidden = true
+      }
+
+      if let value = value {
+        trackView.setValueFromRemote(value)
+      }
     }
 
     if let color = color {
@@ -714,5 +697,103 @@ final class GlassSliderView: NSView {
     } else if resetColorIfNil {
       trackView.trackColor = nil
     }
+  }
+
+  private func clampedValue(forPointInSelf pt: CGPoint) -> Double {
+    let ptInTrack = trackView.convert(pt, from: self)
+    return trackView.valueForX(ptInTrack.x)
+  }
+
+  private func snappedCommitValue(_ raw: Double) -> Double {
+    let clamped = min(max(raw, 0.0), 1.0)
+    if clamped <= Self.edgeSnapThreshold { return 0.0 }
+    if clamped >= 1.0 - Self.edgeSnapThreshold { return 1.0 }
+    return clamped
+  }
+
+  private func updateDragPreview(to newValue: Double) {
+    trackView.setLocalValue(newValue)
+    if let duration = mediaDuration, duration.isFinite, duration > 0 {
+      timestampLabel.stringValue = Self.formatTimestamp(newValue * duration)
+      timestampLabel.isHidden = false
+    }
+  }
+
+  private func finishDragAndCommit(finalRawValue: Double) {
+    let committed = snappedCommitValue(finalRawValue)
+    updateDragPreview(to: committed)
+    trackView.setDragging(false)
+    onValueCommitted?(committed)
+  }
+
+  private static func formatTimestamp(_ seconds: Double) -> String {
+    guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+    let total = Int(seconds.rounded(.down))
+    let hrs = total / 3600
+    let mins = (total % 3600) / 60
+    let secs = total % 60
+    if hrs > 0 {
+      return String(format: "%d:%02d:%02d", hrs, mins, secs)
+    }
+    return String(format: "%d:%02d", mins, secs)
+  }
+
+  override func touchesBegan(with event: NSEvent) {
+    if activeTouchIdentity != nil { return }
+    guard let touch = event.touches(matching: .began, in: self).first else { return }
+    activeTouchIdentity = touch.identity
+    trackView.setDragging(true)
+    updateDragPreview(to: clampedValue(forPointInSelf: touch.location(in: self)))
+  }
+
+  override func touchesMoved(with event: NSEvent) {
+    guard let identity = activeTouchIdentity else { return }
+    let matchingTouch =
+      event.touches(matching: .moved, in: self).first(where: { $0.identity.isEqual(identity) })
+      ?? event.touches(matching: .moved, in: nil).first(where: { $0.identity.isEqual(identity) })
+    guard let touch = matchingTouch else { return }
+    updateDragPreview(to: clampedValue(forPointInSelf: touch.location(in: self)))
+  }
+
+  override func touchesEnded(with event: NSEvent) {
+    guard let identity = activeTouchIdentity else { return }
+    let matchingTouch =
+      event.touches(matching: .ended, in: self).first(where: { $0.identity.isEqual(identity) })
+      ?? event.touches(matching: .ended, in: nil).first(where: { $0.identity.isEqual(identity) })
+    activeTouchIdentity = nil
+    let finalValue = matchingTouch.map { clampedValue(forPointInSelf: $0.location(in: self)) } ?? trackView.value
+    finishDragAndCommit(finalRawValue: finalValue)
+  }
+
+  override func touchesCancelled(with event: NSEvent) {
+    guard let identity = activeTouchIdentity else { return }
+    let matchingTouch =
+      event.touches(matching: .cancelled, in: self).first(where: { $0.identity.isEqual(identity) })
+      ?? event.touches(matching: .cancelled, in: nil).first(where: { $0.identity.isEqual(identity) })
+    activeTouchIdentity = nil
+    if trackView.isDragging {
+      let finalValue = matchingTouch.map { clampedValue(forPointInSelf: $0.location(in: self)) } ?? trackView.value
+      finishDragAndCommit(finalRawValue: finalValue)
+    }
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    isMouseDragging = true
+    trackView.setDragging(true)
+    let pt = convert(event.locationInWindow, from: nil)
+    updateDragPreview(to: clampedValue(forPointInSelf: pt))
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard isMouseDragging else { return }
+    let pt = convert(event.locationInWindow, from: nil)
+    updateDragPreview(to: clampedValue(forPointInSelf: pt))
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    guard isMouseDragging else { return }
+    isMouseDragging = false
+    let pt = convert(event.locationInWindow, from: nil)
+    finishDragAndCommit(finalRawValue: clampedValue(forPointInSelf: pt))
   }
 }

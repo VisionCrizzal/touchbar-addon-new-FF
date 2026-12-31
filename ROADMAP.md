@@ -43,61 +43,61 @@ flowchart LR
 
 ---
 
-## Phase 1 — Tối ưu macOS hiện tại (Concept 3, `v0.2.6`)
+## Phase 1 — Tối ưu macOS hiện tại (Concept 3, `v0.2.7` ✅)
 
 Mục tiêu: rút ngắn tối đa thời gian hiện Touch Bar khi mở Firefox, triệt tiêu độ trễ re-present khi lớp phủ bị gián đoạn, và giảm RAM nhàn rỗi mà vẫn không chạy tiến trình nền khi đóng Firefox.
 
 ### 1.1 Non-blocking First Paint (không chờ tải favicon ở lần vẽ đầu)
 - **Vấn đề hiện tại**: [`buildScrubberItemsAsync`](./browser-addon/src/globalTouchbar.js#L42-L77) đang `await Promise.all(windowTabs.map(tab => getFaviconBase64(tab.favIconUrl)))` trước khi gửi `change_layout` đầu tiên. Khi Firefox khôi phục 10–20 tab lúc khởi động, lần vẽ Touch Bar đầu tiên bị giữ lại chờ fetch/encode favicon.
 - **Kế hoạch**:
-  - [ ] Tách luồng lấy favicon trong [`browser-addon/src/faviconCache.js`](./browser-addon/src/faviconCache.js) và [`browser-addon/src/globalTouchbar.js`](./browser-addon/src/globalTouchbar.js): trả ngay cache hiện có (hoặc `globe` mặc định nếu chưa có cache) để gửi `change_layout` đầu tiên trong `< 30ms`.
-  - [ ] Tải favicon còn thiếu ở nền, gom batch rồi cập nhật in-place qua `refreshScrubberOnly()` trong [`browser-addon/src/tabManagement.js`](./browser-addon/src/tabManagement.js).
+  - [x] Tách luồng lấy favicon trong [`browser-addon/src/faviconCache.js`](./browser-addon/src/faviconCache.js) và [`browser-addon/src/globalTouchbar.js`](./browser-addon/src/globalTouchbar.js): trả ngay cache hiện có (hoặc `globe` mặc định nếu chưa có cache) để gửi `change_layout` đầu tiên trong `< 30ms`.
+  - [x] Tải favicon còn thiếu ở nền, gom batch rồi cập nhật in-place qua `refreshScrubberOnly()` trong [`browser-addon/src/tabManagement.js`](./browser-addon/src/tabManagement.js).
 
 ### 1.2 Pre-present sớm & KVO chống rớt lớp phủ trên Swift Helper
 - **Vấn đề hiện tại**:
   - [`TouchBarHandler.swift`](./touchbar-browser-helper/Sources/touchbar-browser-helper/TouchBarHandler.swift#L44-L59) chỉ gọi `touchbarStripVisible = true` khi `!layoutComponents.isEmpty`.
   - [`AppDelegate.swift`](./touchbar-browser-helper/Sources/touchbar-browser-helper/AppDelegate.swift#L109-L118) poll kiểm tra cửa sổ mỗi `0.35s`, nên nếu macOS/sheet hệ thống đẩy `touchbarStrip.isVisible` về `false`, có độ trễ tối đa ~350ms mới phủ lại.
 - **Kế hoạch**:
-  - [ ] Phủ sẵn dải khung cơ bản trong `applicationDidFinishLaunching` ngay khi Firefox đang frontmost có cửa sổ, không chờ gói `change_layout` đầu tiên.
-  - [ ] Gắn KVO trực tiếp trên `touchbarStrip.isVisible` để tự re-present ngay ở tick runloop tiếp theo khi lớp phủ bị hạ bất ngờ trong lúc `shouldShowForFirefox == true` (có guard chống lặp vô hạn khi khóa màn hình/sleep).
+  - [x] Phủ sẵn dải khung cơ bản trong `applicationDidFinishLaunching` ngay khi Firefox đang frontmost có cửa sổ, không chờ gói `change_layout` đầu tiên.
+  - [x] Gắn KVO trực tiếp trên `touchbarStrip.isVisible` để tự re-present ngay ở tick runloop tiếp theo khi lớp phủ bị hạ bất ngờ trong lúc `shouldShowForFirefox == true` (có guard chống lặp vô hạn khi khóa màn hình/sleep).
 
 ### 1.3 Lazy-init Typing/Emoji để giảm RAM nhàn rỗi trên macOS
 - **Thực trạng đã đo**: `touchbar-browser-helper` giữ ~129.5 MB physical footprint sau khi khởi tạo các framework Apple (`NSConcreteData` ~85.8 MB, `NSMutableDictionary` ~24.3 MB), trong khi `Swift.StringStorage` chỉ chiếm ~394 KB.
 - **Kế hoạch**:
-  - [ ] Đảm bảo `EmojiCatalog` (`EmojiFoundation`), `NLLanguageRecognizer` và `NSSpellChecker` chỉ khởi tạo lười khi người dùng bật tính năng Typing/Emoji và thực sự focus vào ô nhập liệu đầu tiên.
-  - [ ] Đo lại bằng `vmmap` / `heap` để xác nhận mức giảm RAM lúc chỉ dùng Tabs + Media.
+  - [x] Đảm bảo `EmojiCatalog` (`EmojiFoundation`), `NLLanguageRecognizer` và `NSSpellChecker` chỉ khởi tạo lười khi người dùng bật tính năng Typing/Emoji và thực sự focus vào ô nhập liệu đầu tiên.
+  - [x] Đo lại bằng `vmmap` / `heap` để xác nhận mức giảm RAM lúc chỉ dùng Tabs + Media.
 
 ### 1.4 Cải thiện thanh trượt tiến trình Media & bố cục nút tua (YouTube / HTML5 Media)
 - **Lỗi kéo hết cỡ 2 đầu (trái `0:00` / phải hết video) bị bật lại mốc cũ**:
-  - **Nguyên nhân đã xác định**: Trong [`GlassScrubTrackView`](./touchbar-browser-helper/Sources/touchbar-browser-helper/UI/GlassControls.swift#L565-L601), khi kéo ngón tay sang hết mép trái (lẹm nhẹ sang nhãn `0:24` hoặc viền trái) hoặc sang hết mép phải khung slider, AppKit phát `touchesCancelled(with:)` làm đặt lại `isDragging = false` **mà không gọi `onValueCommitted?(value)`** — ngay sau đó `timeupdate` từ video kéo núm trượt giật ngược về mốc cũ.
-  - [ ] Sửa cơ chế bắt chạm của `GlassSliderView` / `GlassScrubTrackView`: vẫn commit giá trị đã clamp (`0.0` ở mép trái, `1.0` ở mép phải) khi ngón tay trượt lố mép hoặc nhận `touchesCancelled` sau lúc đang kéo (và mở rộng vùng theo dõi chạm phủ cả khung `GlassSliderView` tính theo tọa độ `trackView` clamp trong `0.0...1.0`), đảm bảo kéo hết cỡ sang trái luôn về `0:00` và kéo hết cỡ sang phải luôn tới cuối video.
-- **Cân đối bố cục nút tua 10s**:
-  - [ ] Dời 2 nút tua `-10s` (`gobackward.10`) và `+10s` (`goforward.10`) từ bên trái sang **bên phải thanh trượt tiến trình** (`[ ▶ ] [ 0:24 ━━⬜━━ ] [ ↺10 ] [ ↻10 ]`) trong [`youtube.touchbar-packet`](./browser-addon/src/touchbar-packets/youtube.touchbar-packet#L221-L227) (và đồng bộ sang [`generic-media.touchbar-packet`](./browser-addon/src/touchbar-packets/generic-media.touchbar-packet)).
+  - **Nguyên nhân đã xác định**: Trong [`GlassScrubTrackView`](./touchbar-browser-helper/Sources/touchbar-browser-helper/UI/GlassControls.swift#L465-L718) và `NSSliderTouchBarItem` ở chế độ Classic, khi kéo ngón tay sang hết mép trái hoặc phải khung slider, AppKit hủy chạm mà không commit giá trị — ngay sau đó `timeupdate` từ video kéo núm trượt giật ngược về mốc cũ.
+  - [x] Thiết kế lại thanh trượt mảnh hiện đại (`12×12pt` tròn nở mượt khi kéo, live 60fps timestamp từ `duration`) thay hẳn `NSSliderTouchBarItem` cho cả **Classic** lẫn **Dark Glass**; mở rộng bắt chạm toàn khung `GlassSliderView` và commit giá trị clamp/snap (`0.0`/`1.0`) kể cả khi `touchesCancelled`.
+- **Cân đối bố cục nút tua 10s & gắn nút phụ đề CC**:
+  - [x] Dời 2 nút tua `-10s` (`gobackward.10`) và `+10s` (`goforward.10`) sang **bên phải thanh trượt tiến trình** và gắn sẵn nút phụ đề **CC** (`captions.bubble` / `captions.bubble.fill`) trong [`youtube.touchbar-packet`](./browser-addon/src/touchbar-packets/youtube.touchbar-packet) (`[ ▶ ] [ 0:24 ━━●━━ ] [ CC ] [ ↺10 ] [ ↻10 ]`, đồng bộ bố cục `-10s`/`+10s` sang [`generic-media.touchbar-packet`](./browser-addon/src/touchbar-packets/generic-media.touchbar-packet)).
 
 ### 1.5 Cập nhật tài liệu người dùng
-- [ ] Thêm mục **Tip: Loại bỏ hoàn toàn chớp Touch Bar mặc định của Firefox khi khởi động** trong [`README.md`](./README.md) (hướng dẫn kéo bỏ các nút mặc định và giữ lại 1 `FlexibleSpace` trong **View → Customize Touch Bar…**).
+- [x] Thêm mục **Tip: Loại bỏ hoàn toàn chớp Touch Bar mặc định của Firefox khi khởi động** trong [`README.md`](./README.md) (hướng dẫn kéo bỏ các nút mặc định và giữ lại 1 `FlexibleSpace` trong **View → Customize Touch Bar…**).
 
 ---
 
-## Phase 2 — Chuẩn hóa Giao thức Đa Nền Tảng & Userscript Bridge (`v0.3.0`)
+## Phase 2 — Chuẩn hóa Giao thức Đa Nền Tảng & Userscript Bridge (`v0.2.7` ✅)
 
 Mục tiêu: khóa chuẩn hợp đồng JSON giữa `browser-addon` và các helper native để macOS/Linux chạy chung 1 file `.xpi`, đồng thời mở khả năng tùy biến Touch Bar an toàn cho bất kỳ trang web nào qua Violentmonkey/Userscript mà không cần build lại `.xpi`.
 
 ### 2.1 Chuẩn hóa giao thức Native Messaging (`PROTOCOL.md`)
-- [ ] Viết tài liệu đặc tả `PROTOCOL.md` từ [`MessageHandler.swift`](./touchbar-browser-helper/Sources/touchbar-browser-helper/MessageHandler.swift#L80-L316):
+- [x] Viết tài liệu đặc tả [`PROTOCOL.md`](./PROTOCOL.md) từ [`MessageHandler.swift`](./touchbar-browser-helper/Sources/touchbar-browser-helper/MessageHandler.swift#L80-L316):
   - **Extension → Helper**: `ping`, `change_layout`, `update_item`, `dismiss_touchbar`, `set_config`, `typing_focus`, `typing_context`, `typing_blur`, `typing_expand`.
-  - **Helper → Extension**: `ping` (`pong`), `action`, `typing_insert`, `typing_expand_request`, `typing_collapse_request`, `error`.
-  - **7 loại component**: `button`, `slider`, `label`, `spacer`, `scrubber`, `popover`, `segmented`.
-- [ ] Chuẩn hóa danh sách ~19 icon ngữ nghĩa (`symbol`): `chevron.left`, `chevron.right`, `arrow.clockwise`, `xmark`, `plus`, `arrow.uturn.backward`, `speaker.wave.2.fill`, `speaker.slash.fill`, `pin.fill`, `rectangle.stack`, `play.rectangle`, `play.rectangle.fill`, `face.smiling`, `house`, `play.fill`, `pause.fill`, `gobackward.10`, `goforward.10`, `globe` (macOS dùng SF Symbols, Linux map sang SVG vector nhúng sẵn).
-- [ ] Mở rộng phản hồi `pong` với `platform` (`"macos"` | `"linux"`) và `capabilities` (tương thích ngược với helper cũ) để Popup Settings tự ẩn các tuỳ chọn đặc thù macOS (*Replace native Touch Bar*, *Full width*) khi chạy trên Linux.
+  - **Helper → Extension**: `ping` (`pong`), `action`, `typing_action`, `typing_mode`, `error`.
+  - **7 loại component**: `button`, `slider` (có thêm `duration`), `label`, `spacer`, `scrubber`, `popover`, `segmented`.
+- [x] Chuẩn hóa danh sách **21 icon ngữ nghĩa (`symbol`)**: 19 symbol gốc + `captions.bubble` và `captions.bubble.fill` (macOS dùng SF Symbols, Linux map sang SVG vector nhúng sẵn).
+- [x] Mở rộng phản hồi `pong` với `protocolVersion`, `platform` (`"macos"` | `"linux"`) và `capabilities` (tương thích ngược với helper cũ) để Popup Settings tự ẩn các tuỳ chọn đặc thù macOS (*Replace native Touch Bar*, *Full width*) khi chạy trên Linux.
 
 ### 2.2 Opt-in Userscript JSON Bridge (Violentmonkey / Tampermonkey)
-- **Ý tưởng**: Cho phép Userscript chạy trong Violentmonkey (nằm ở page context, có thể hook sâu vào player/state nội bộ của YouTube, Spotify Web, SoundCloud, web phim, Notion...) gửi layout Touch Bar riêng sang content script của `touchbar-addon-new-FF` qua `CustomEvent` / `window.postMessage` và nhận ngược lại sự kiện chạm nút / kéo slider — **dùng chung tự động trên cả macOS lẫn Linux** mà không cần đóng gói hay ký lại `.xpi`.
+- **Ý tưởng**: Cho phép Userscript chạy trong Violentmonkey (nằm ở page context, có thể hook sâu vào player/state nội bộ của YouTube, Spotify Web, SoundCloud, web phim, Notion...) gửi layout Touch Bar riêng sang content script của `touchbar-addon-new-FF` qua `window.postMessage` và nhận ngược lại sự kiện chạm nút / kéo slider — **dùng chung tự động trên cả macOS lẫn Linux** mà không cần đóng gói hay ký lại `.xpi`.
 - **Ràng buộc an toàn & tuân thủ AMO**:
-  - [ ] **Chỉ truyền dữ liệu JSON thuần (Data-only)**: tuyệt đối không nhận/thực thi code JS, không `eval`, không `userScripts` API.
-  - [ ] **Mặc định tắt (Opt-in) + Domain Allowlist**: chỉ kích hoạt khi người dùng tự bật trong Popup Settings và khai báo/xác nhận domain cho phép.
-  - [ ] **Kiểm duyệt chặt schema & cách ly phạm vi tab**: giới hạn loại component hợp lệ, số lượng nút tối đa, độ dài nhãn và whitelist `symbol`; chỉ cho phép điều khiển layout nội bộ của chính tab đó, **chặn tuyệt đối** các lệnh global trình duyệt (`__global_*`, đóng/mở tab khác, thay đổi cài đặt helper).
-  - [ ] Kèm sẵn 1–2 file Userscript mẫu (ví dụ mẫu YouTube mở rộng hoặc custom media controls) để người dùng cài trực tiếp vào Violentmonkey dùng ngay.
+  - [x] **Chỉ truyền dữ liệu JSON thuần (Data-only)**: tuyệt đối không nhận/thực thi code JS, không `eval`, không `userScripts` API.
+  - [x] **Mặc định tắt (Opt-in) + Domain Allowlist**: chỉ kích hoạt khi người dùng tự bật trong Popup Settings và khai báo/xác nhận domain cho phép.
+  - [x] **Kiểm duyệt chặt schema & cách ly phạm vi tab**: kiểm duyệt 2 lớp (`userscriptSchema.js` ở content script và `nativeBridge.js`), giới hạn loại component hợp lệ, số lượng nút tối đa, độ dài nhãn và whitelist 21 `symbol`; **chặn tuyệt đối** tiền tố `__global_*`, kèm `userscriptOverride` theo tab chống xung đột packet mặc định.
+  - [x] Kèm sẵn 2 file Userscript mẫu trong [`examples/userscripts/`](./examples/userscripts/) (`youtube-power-controls.user.js` và `template-custom-site.user.js`) để cài trực tiếp vào Violentmonkey dùng ngay.
 
 ---
 

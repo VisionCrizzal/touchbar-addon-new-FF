@@ -13,8 +13,10 @@ Forked from [`viktorstrate/native-touchbar-addon`](https://github.com/viktorstra
 - **Microsoft Edge-Style Tab Scrubber**: Compact navigation (`< | >` segmented history + `↻` reload), real tab favicons rendered in `NSScrubber`, smart compact tiles when `>= 5` tabs are open, audio/mute/pin badges, and `+` New Tab.
 - **Media ↔ Tabs Switch Button**: 1-tap toggle between active/background playing media (YouTube, HTML5 media) and the Open Tabs scrubber without losing playback progress.
 - **Smart Auto-Show & Auto-Dismiss**: Automatically shows the Touch Bar when Firefox is active with an open window, and automatically hides it when switching apps, hiding (`Cmd+H`), or closing all Firefox windows (`×` / `Cmd+W`) without `Cmd+Q`.
-- **YouTube & Generic HTML5 Media**: Compact Play/Pause, `-10s` / `+10s` seek buttons, and progress scrubber on YouTube (`/watch` and `/shorts/`) plus automatic HTML5 `<video>` / `<audio>` detection on other sites.
+- **YouTube & Generic HTML5 Media**: Sleek custom Media Scrub Slider in both Dark Glass and Classic modes (live 60fps scrub timestamp, edge-proof `0:00`/end commit), built-in YouTube **CC** subtitles toggle (`captions.bubble`), balanced right-side `-10s` / `+10s` seek buttons, and automatic HTML5 `<video>` / `<audio>` detection.
 - **GitHub Quick Navigation**: Supports both GitHub general routes (`Home`, `Pull requests`, `Issues`, `Marketplace`, `Explore`) and repository/issue `UnderlineNav` tabs (`Code`, `Issues`, `Pull requests`, ...) with a compact Home (`house`) shortcut and Turbo/SPA route tracking.
+- **Opt-in Userscript JSON Bridge (Violentmonkey / Tampermonkey)**: Optional data-only `window.postMessage` bridge (default OFF, per-domain allowlist, strict schema validation, zero `eval`) allowing custom Userscripts to drive site-specific Touch Bar layouts without rebuilding the `.xpi` — see [`PROTOCOL.md`](./PROTOCOL.md) and [`examples/userscripts/`](./examples/userscripts/).
+- **Fast Startup & Low Idle Footprint**: Non-blocking tab scrubber first paint (cached favicons render immediately while missing icons warm in the background), early helper pre-present + KVO anti-drop recovery, and lazy initialization of Typing/Emoji frameworks.
 - **Native Typing Suggestions (EN/VI) & Expanded Emoji Picker**: When focusing a web text input (`<input>`, `<textarea>`, `[contenteditable]`, and Shadow DOM fields — strictly ignoring passwords, OTPs, and credit-card fields), shows bilingual EN/VI word predictions & emoji matches (`NLLanguageRecognizer` + `NSSpellChecker`) alongside a full 9-category scrollable macOS Emoji Picker (`EmojiFoundation`) with Frequently Used recents, 1-tap collapse (`>`), reopen (`😀`), and a Settings toggle.
 - **Customizable Popup Settings**: Click the Touch Bar toolbar icon in Firefox to verify **Helper Connected** status and customize controls.
 
@@ -52,12 +54,18 @@ cd touchbar-addon-new-FF
 ### 2. Install the Firefox Extension
 
 - **Prebuilt Mozilla-Signed `.xpi` (Recommended):**
-  1. Download `1a0a89ff671a48619ba1-0.2.5.xpi` (or the latest `.xpi`) from the [**Latest GitHub Release**](https://github.com/VisionCrizzal/touchbar-addon-new-FF/releases/latest).
+  1. Download `1a0a89ff671a48619ba1-0.2.7.xpi` (or the latest `.xpi`) from the [**Latest GitHub Release**](https://github.com/VisionCrizzal/touchbar-addon-new-FF/releases/latest).
   2. In Firefox, open `about:addons` → click the gear icon (**⚙**) → **Install Add-on From File…** → select the `.xpi` file *(or drag & drop it directly into Firefox)* and click **Add**.
   *(Signed by Mozilla via the AMO Unlisted channel, so it installs permanently in standard Firefox without needing `about:debugging`.)*
 - **Or load a local development build** (see [Building from Source](#building-from-source) below).
 
 After installing both parts, **quit Firefox completely (`Cmd+Q`) once and reopen it**, then click the Touch Bar icon in the Firefox toolbar to confirm status reads **`Helper Connected`**.
+
+> **Pro Tip — Eliminate the brief Firefox default Touch Bar flash on cold start:**  
+> Because Firefox renders its built-in Cocoa Touch Bar before WebExtensions finish booting, open **View → Customize Touch Bar…** in Firefox, drag all default buttons off the Touch Bar, and leave only a single **Flexible Space** item. Firefox will then open onto a clean black strip before the addon smoothly fades in.
+
+> **Optional Tip — Extra-Smooth YouTube Player Controls via Userscript (tested on Violentmonkey):**  
+> Built-in YouTube controls already work out of the box. If you want even smoother Edge-like seeking/playback by hooking directly into YouTube's internal `#movie_player` API, enable **Userscript JSON Bridge (Violentmonkey)** in the addon's Settings, allow `www.youtube.com`, and install [`examples/userscripts/youtube-power-controls.user.js`](./examples/userscripts/youtube-power-controls.user.js) *(currently tested on **Violentmonkey**; other userscript managers have not been tested yet)*.
 
 ### Uninstall Companion Helper
 
@@ -123,8 +131,8 @@ Compiled extension files are written to `browser-addon/dist/`.
 
 ```sh
 cd browser-addon
-npm run package         # -> web-ext-artifacts/touchbar_addon_for_firefox-0.2.5.zip
-npm run package:source  # -> web-ext-artifacts/touchbar_addon_for_firefox-0.2.5-source.zip
+npm run package         # -> web-ext-artifacts/touchbar_addon_for_firefox-0.2.7.zip
+npm run package:source  # -> web-ext-artifacts/touchbar_addon_for_firefox-0.2.7-source.zip
 ```
 
 For AMO Unlisted/Listed signing CLI commands (`npm run sign:unlisted`, `npm run sign:listed`) and reviewer notes, see [`AMO_SUBMISSION.md`](./AMO_SUBMISSION.md).
@@ -133,9 +141,10 @@ For AMO Unlisted/Listed signing CLI commands (`npm run sign:unlisted`, `npm run 
 
 ---
 
-## Roadmap
+## Protocol & Roadmap
 
-See [`ROADMAP.md`](./ROADMAP.md) for planned macOS startup/memory optimizations (Concept 3), cross-platform Native Messaging protocol standardization, and Linux expansion targeting **KAIT2EN Fedora Workstation** on T2 MacBooks.
+- See [`PROTOCOL.md`](./PROTOCOL.md) for the Native Messaging v1 JSON specification and Opt-in Userscript JSON Bridge contract (with ready-to-use Violentmonkey scripts in [`examples/userscripts/`](./examples/userscripts/)).
+- See [`ROADMAP.md`](./ROADMAP.md) for planned macOS optimizations and Linux expansion targeting **KAIT2EN Fedora Workstation** on T2 MacBooks.
 
 ---
 

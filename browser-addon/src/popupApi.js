@@ -1,11 +1,20 @@
-import { isNativeConnected } from './nativeBridge'
+import {
+  getHelperInfo,
+  isNativeConnected,
+  updateNativeSettings,
+} from './nativeBridge'
 import { loadSettings, saveSettings } from './settings'
-import { getActiveTabStatus, updateSettings as applyTabSettings } from './tabManagement'
+import {
+  getActiveTabStatus,
+  updateSettings as applyTabSettings,
+} from './tabManagement'
 import {
   setGenericMediaEnabled,
   setTypingAssistantEnabled,
+  setUserscriptBridgeConfig,
   touchbarPackets,
 } from './touchbarPackets'
+import { normalizeAllowedDomain } from './userscriptSchema'
 
 /**
  * API for popup to get information from background script
@@ -17,6 +26,23 @@ const sendPopupMessage = (type, payload) =>
     type,
     payload,
   })
+
+async function getActiveTabHostname() {
+  try {
+    const [activeTab] = await browser.tabs.query({
+      active: true,
+      currentWindow: true,
+    })
+    if (!activeTab?.url) return null
+    const parsed = new URL(activeTab.url)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null
+    }
+    return normalizeAllowedDomain(parsed.hostname)
+  } catch {
+    return null
+  }
+}
 
 export const loadPopupAPI = () => {
   browser.runtime.onMessage.addListener(message => {
@@ -30,16 +56,23 @@ export const loadPopupAPI = () => {
       case 'update_settings':
         return (async () => {
           const updated = await saveSettings(message.payload || {})
+          updateNativeSettings(updated)
           await setGenericMediaEnabled(updated.enableGenericMedia)
           await setTypingAssistantEnabled(updated.enableTypingSuggestions)
+          await setUserscriptBridgeConfig({
+            enabled: updated.enableUserscriptBridge,
+            allowedDomains: updated.userscriptAllowedDomains,
+          })
           await applyTabSettings(updated)
           return updated
         })()
       case 'get_status':
-        return Promise.resolve({
+        return (async () => ({
           nativeConnected: isNativeConnected(),
+          helperInfo: getHelperInfo(),
           activeStatus: getActiveTabStatus(),
-        })
+          activeTabHostname: await getActiveTabHostname(),
+        }))()
     }
   })
 }

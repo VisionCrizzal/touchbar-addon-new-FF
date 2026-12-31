@@ -3,13 +3,52 @@
  */
 
 import { handleGlobalAction } from './globalTouchbar'
+import { DEFAULT_SETTINGS } from './settings'
 import * as tabManagement from './tabManagement'
+import {
+  normalizeAllowedDomain,
+  validateUserscriptLayout,
+  validateUserscriptUpdate,
+} from './userscriptSchema'
 
 let nativeConnected = false
+let helperInfo = {
+  protocolVersion: null,
+  platform: null,
+  capabilities: null,
+}
+let currentSettings = { ...DEFAULT_SETTINGS }
 
 export const isNativeConnected = () => nativeConnected
 
+export const getHelperInfo = () => ({ ...helperInfo })
+
+export const updateNativeSettings = newSettings => {
+  if (newSettings && typeof newSettings === 'object') {
+    currentSettings = { ...DEFAULT_SETTINGS, ...newSettings }
+  }
+}
+
+function isTabAllowedForUserscript(tab) {
+  if (!currentSettings.enableUserscriptBridge) return false
+  if (!tab?.url) return false
+  try {
+    const host = normalizeAllowedDomain(new URL(tab.url).hostname)
+    if (!host) return false
+    return (
+      Array.isArray(currentSettings.userscriptAllowedDomains) &&
+      currentSettings.userscriptAllowedDomains.includes(host)
+    )
+  } catch {
+    return false
+  }
+}
+
 export const loadNativePort = ({ nativePort, settings }) => {
+  if (settings) {
+    currentSettings = { ...DEFAULT_SETTINGS, ...settings }
+  }
+
   nativePort.onDisconnect.addListener(p => {
     nativeConnected = false
     const reason =
@@ -34,15 +73,20 @@ export const loadNativePort = ({ nativePort, settings }) => {
       return
     }
 
-    if (message.scope != 'native_bridge') return
-    if (!sender.tab) return
+    if (message?.scope === 'userscript_bridge' && sender.tab) {
+      if (!isTabAllowedForUserscript(sender.tab)) {
+        return
+      }
 
-    if (message.type == 'send_native_message') {
-      if (message.nativeMessage.type == 'change_layout') {
+      if (message.type === 'change_layout') {
+        const validated = validateUserscriptLayout(message.layout)
+        if (!validated.ok) return
+
         tabManagement.setTabTouchbarLayout(
           sender.tab.id,
-          message.nativeMessage.layout,
-          false
+          validated.layout,
+          false,
+          { source: 'userscript' }
         )
 
         browser.tabs
@@ -59,14 +103,71 @@ export const loadNativePort = ({ nativePort, settings }) => {
         return
       }
 
+      if (message.type === 'update_item') {
+        const validated = validateUserscriptUpdate(message.name, message.values)
+        if (!validated.ok) return
+
+        const applied = tabManagement.updateTabTouchbarLayout(
+          sender.tab.id,
+          validated.name,
+          validated.values,
+          { source: 'userscript' }
+        )
+        if (applied && tabManagement.getControlTargetTabId() === sender.tab.id) {
+          nativePort.postMessage({
+            type: 'update_item',
+            name: validated.name,
+            values: validated.values,
+          })
+        }
+        return
+      }
+
+      if (message.type === 'clear_layout') {
+        const cleared = tabManagement.clearUserscriptOverride(sender.tab.id)
+        if (cleared) {
+          tabManagement.refreshTouchbarForActiveTab()
+        }
+      }
+      return
+    }
+
+    if (message.scope != 'native_bridge') return
+    if (!sender.tab) return
+
+    if (message.type == 'send_native_message') {
+      if (message.nativeMessage.type == 'change_layout') {
+        const applied = tabManagement.setTabTouchbarLayout(
+          sender.tab.id,
+          message.nativeMessage.layout,
+          false,
+          { source: 'packet' }
+        )
+        if (!applied) return
+
+        browser.tabs
+          .query({ active: true, currentWindow: true })
+          .then(tabs => {
+            if (
+              tabs?.[0]?.id === sender.tab.id ||
+              tabManagement.getControlTargetTabId() === sender.tab.id ||
+              tabManagement.getControlTargetTabId() === null
+            ) {
+              tabManagement.refreshTouchbarForActiveTab()
+            }
+          })
+        return
+      }
+
       if (message.nativeMessage.type == 'update_item') {
-        tabManagement.updateTabTouchbarLayout(
+        const applied = tabManagement.updateTabTouchbarLayout(
           sender.tab.id,
           message.nativeMessage.name,
-          message.nativeMessage.values
+          message.nativeMessage.values,
+          { source: 'packet' }
         )
 
-        if (tabManagement.getControlTargetTabId() === sender.tab.id) {
+        if (applied && tabManagement.getControlTargetTabId() === sender.tab.id) {
           nativePort.postMessage(message.nativeMessage)
         }
       }
@@ -76,6 +177,17 @@ export const loadNativePort = ({ nativePort, settings }) => {
   nativePort.onMessage.addListener(response => {
     if (response && response.type === 'ping') {
       nativeConnected = true
+      helperInfo = {
+        protocolVersion:
+          typeof response.protocolVersion === 'number'
+            ? response.protocolVersion
+            : 0,
+        platform:
+          typeof response.platform === 'string' ? response.platform : 'macos',
+        capabilities: Array.isArray(response.capabilities)
+          ? response.capabilities.filter(c => typeof c === 'string')
+          : null,
+      }
       console.log('Native helper ping response:', response)
       return
     }
@@ -108,10 +220,13 @@ export const loadNativePort = ({ nativePort, settings }) => {
     const targetTabId = tabManagement.getControlTargetTabId()
 
     if (targetTabId) {
+      const responseScope = tabManagement.isTabUserscriptOverridden(targetTabId)
+        ? 'userscript_bridge_response'
+        : 'native_bridge_response'
       browser.tabs
         .sendMessage(targetTabId, {
           ...response,
-          scope: 'native_bridge_response',
+          scope: responseScope,
         })
         .catch(() => {})
     }

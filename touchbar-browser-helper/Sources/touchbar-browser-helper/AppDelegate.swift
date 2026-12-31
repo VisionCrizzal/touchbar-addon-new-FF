@@ -43,11 +43,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       center.addObserver(self, selector: selector, name: name, object: nil)
     }
 
+    let sleepEvents: [(NSNotification.Name, Selector)] = [
+      (NSWorkspace.screensDidSleepNotification, #selector(systemDidSleep)),
+      (NSWorkspace.sessionDidResignActiveNotification, #selector(systemDidSleep)),
+      (NSWorkspace.screensDidWakeNotification, #selector(systemDidWake)),
+      (NSWorkspace.sessionDidBecomeActiveNotification, #selector(systemDidWake)),
+    ]
+
+    for (name, selector) in sleepEvents {
+      center.addObserver(self, selector: selector, name: name, object: nil)
+    }
+
     syncFirefoxPresentationState()
 
     let messageHandler = self.messageHandler
     let browserCommunication = self.browserCommunication
-    messageHandler.setupTypingCallbacks(browserCommunication: browserCommunication)
 
     browserCommunication.startListening(
       onMessage: { data in
@@ -66,6 +76,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ aNotification: Notification) {
     stopWindowPresenceMonitor()
     touchbarHandler.removeGlobalTouchBarItem()
+  }
+
+  @objc func systemDidSleep(notification: Notification) {
+    stopWindowPresenceMonitor()
+    touchbarHandler.setSystemSleeping(true)
+  }
+
+  @objc func systemDidWake(notification: Notification) {
+    touchbarHandler.setSystemSleeping(false)
+    syncFirefoxPresentationState()
   }
 
   @objc func workspaceFocusChanged(notification: Notification) {
